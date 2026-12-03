@@ -286,9 +286,9 @@ Items marked *(our call)* were decided while writing this. The owner can change 
 ### 10. Build order
 
 0. **Spike (throwaway):** test phone is the owner's Infinix (Dimensity 7020, 12 GB RAM, 64-bit).
-   That is far above a budget phone, so the spike also runs on an Android emulator limited to 3 GB RAM
-   and on a 32-bit (`armeabi-v7a`) emulator image, and a real 2–3 GB phone is borrowed before the
-   public release *(our call)*. Infinix's XOS battery manager is a good test of Android killing
+   That is far above a budget phone, so the spike also runs on an `x86_64` Android emulator limited to
+   3 GB RAM. The Windows emulator can't run 32-bit ARM images, so the 32-bit build is checked on a real 2–3 GB
+   phone borrowed before the public release *(our call)*. Infinix's XOS battery manager is a good test of Android killing
    background work. A `targetSdkVersion 28` Tauri app
    downloads PHP + Apache built under `com.nexiodev.nexdb`, starts them in a foreground service and
    shows a PHP page, then MariaDB. **Pass** *(our call)*: PHP + Apache + MariaDB together use under
