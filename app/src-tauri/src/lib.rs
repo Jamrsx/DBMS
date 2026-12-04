@@ -1,4 +1,5 @@
 mod admin;
+mod linuxadmin;
 mod autobackup;
 mod backup;
 mod catalog;
@@ -685,6 +686,8 @@ pub fn run() {
             fixed_link_install_ngrok,
             uninstall_info,
             uninstall_app,
+            linux_low_ports,
+            linux_allow_low_ports,
             mac_app_place,
             mac_move_to_applications,
             share_public_stop,
@@ -2437,6 +2440,21 @@ async fn uninstall_info(app: tauri::AppHandle) -> Result<UninstallInfo, String> 
         })
     })
     .await
+}
+
+/// Linux: whether NexDB's servers may use ports 80 and 443 (always true elsewhere).
+#[tauri::command]
+fn linux_low_ports() -> bool {
+    linuxadmin::low_ports_allowed()
+}
+
+/// Linux: one password prompt that lets NexDB's servers use ports 80 and 443 for good.
+#[tauri::command]
+async fn linux_allow_low_ports() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return tauri::async_runtime::spawn_blocking(linuxadmin::allow_low_ports).await.map_err(|e| e.to_string())?;
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
 }
 
 /// Uninstalls NexDB. Windows: opens NexDB's own uninstaller (it asks about the folder) and

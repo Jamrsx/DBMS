@@ -279,8 +279,22 @@ pub fn site_certificate(ca_dir: &Path, out: &Path, names: &[String]) -> Result<S
     Ok(SiteCert { cert_path, key_path })
 }
 
+/// Linux: whether the system store already has this exact certificate.
+#[cfg(target_os = "linux")]
+pub fn is_trusted(_thumbprint: &str) -> bool {
+    let ca = ca_dir().join("devmanager-ca.crt");
+    let installed = std::fs::read("/usr/local/share/ca-certificates/nexdb-local-ca.crt").ok();
+    installed.is_some() && installed == std::fs::read(ca).ok()
+}
+
+/// Linux: trusts the CA in the system store (one password prompt) and the browsers' stores.
+#[cfg(target_os = "linux")]
+pub fn trust_ca(ca: &LocalCa) -> Result<String, String> {
+    crate::linuxadmin::trust_ca(&ca.cert_path)
+}
+
 /// macOS: whether the login keychain already has this certificate.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn is_trusted(thumbprint: &str) -> bool {
     std::process::Command::new("/usr/bin/security")
         .args(["find-certificate", "-a", "-Z"])
@@ -290,7 +304,7 @@ pub fn is_trusted(thumbprint: &str) -> bool {
 }
 
 /// macOS: trusts the CA in the login keychain. macOS asks for the user's password itself.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn trust_ca(ca: &LocalCa) -> Result<String, String> {
     if is_trusted(&ca.thumbprint) {
         return Ok("Already trusted".into());

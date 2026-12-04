@@ -1,6 +1,10 @@
 /** Which OS the app runs on, and the path rules that differ (see docs/macos-port.md). */
 export const isMac = typeof navigator !== "undefined" && /Macintosh|Mac OS X/.test(navigator.userAgent);
 
+/** Linux desktop (not Android). */
+export const isLinux =
+  typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+
 /** Folder separator: `\` on Windows, `/` on macOS. */
 export const SEP = isMac ? "/" : "\\";
 

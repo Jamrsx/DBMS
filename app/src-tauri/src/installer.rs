@@ -333,8 +333,9 @@ impl Layout {
             etc: root.join("etc"),
             logs: root.join("logs"),
             php: dir_for("php"),
-            apache_port: 80,
-            nginx_port: if apache.is_some() { 8080 } else { 80 },
+            // Linux: 8080 when the user hasn't let NexDB use port 80 (linuxadmin).
+            apache_port: crate::linuxadmin::web_ports(crate::linuxadmin::low_ports_allowed(), apache.is_some()).0,
+            nginx_port: crate::linuxadmin::web_ports(crate::linuxadmin::low_ports_allowed(), apache.is_some()).1,
             fcgi_port: configure::PHP_FASTCGI_PORT,
             apache,
             nginx: dir_for("nginx"),

@@ -140,7 +140,8 @@ fn default_auto_backup_keep() -> u32 {
 }
 
 fn default_https_port() -> u16 {
-    443
+    // 443, or 8443 on Linux when ports below 1024 are closed to NexDB (linuxadmin).
+    crate::linuxadmin::https_port(crate::linuxadmin::low_ports_allowed())
 }
 
 /// Ports for the web server, PHP and MySQL: each between 1 and 65535 and all different.

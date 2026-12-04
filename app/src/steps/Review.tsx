@@ -1,5 +1,7 @@
 import type { InstallPlan } from "../lib/plan";
-import { COMPUTER, isMac } from "../lib/os";
+import { useEffect, useState } from "react";
+import { COMPUTER, isLinux, isMac } from "../lib/os";
+import { invoke } from "../lib/invoke";
 
 interface Props {
   plan: InstallPlan;
@@ -75,6 +77,8 @@ export function Review({ plan, onEdit }: Props) {
           </ReviewSection>
         )}
 
+        {isLinux && <LinuxPortCard />}
+
         <section aria-labelledby="steps-heading">
           <h2 id="steps-heading">What happens next</h2>
           <ol className="plan-steps">
@@ -122,6 +126,51 @@ function ReviewSection({
         </button>
       </div>
       <div className="review-box">{children}</div>
+    </section>
+  );
+}
+
+/**
+ * Linux: normal programs can't use ports below 1024. One password prompt lets NexDB's web
+ * servers use port 80 (and 443) for good; without it sites open on port 8080.
+ */
+function LinuxPortCard() {
+  const [state, setState] = useState<"checking" | "open" | "closed" | "asking" | "declined">("checking");
+  useEffect(() => {
+    invoke<boolean>("linux_low_ports")
+      .then((ok) => setState(ok ? "open" : "closed"))
+      .catch(() => setState("closed"));
+  }, []);
+  const allow = () => {
+    setState("asking");
+    invoke("linux_allow_low_ports")
+      .then(() => setState("open"))
+      .catch(() => setState("declined"));
+  };
+  if (state === "checking") return null;
+  return (
+    <section aria-labelledby="linux-port-heading">
+      <h2 id="linux-port-heading">Web address</h2>
+      {state === "open" && <p>Your sites open as <code>http://myshop.test</code> (port 80).</p>}
+      {(state === "closed" || state === "asking") && (
+        <>
+          <p>
+            Linux lets only system programs use port 80. Allow NexDB once, and your sites open as{" "}
+            <code>http://myshop.test</code>. Ubuntu asks for your password one time.
+          </p>
+          <button type="button" className="btn" onClick={allow} disabled={state === "asking"}>
+            {state === "asking" ? "Waiting for your password…" : "Let NexDB use port 80"}
+          </button>
+        </>
+      )}
+      {state === "declined" && (
+        <p role="status">
+          NexDB will use port 8080, so your sites open as <code>http://myshop.test:8080</code>.{" "}
+          <button type="button" className="btn-quiet" onClick={allow}>
+            Try port 80 again
+          </button>
+        </p>
+      )}
     </section>
   );
 }

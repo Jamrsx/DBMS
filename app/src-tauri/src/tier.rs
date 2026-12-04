@@ -24,6 +24,8 @@ pub const FREE_COMMANDS: &[&str] = &[
     "mac_move_to_applications",
     "uninstall_info",
     "uninstall_app",
+    "linux_low_ports",
+    "linux_allow_low_ports",
     // License
     "license_status",
     "license_activate",
