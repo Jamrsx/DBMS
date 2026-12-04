@@ -298,13 +298,23 @@ pub(crate) mod dpapi {
 #[cfg(not(windows))]
 pub(crate) mod dpapi {
     use sha2::{Digest, Sha256};
+    #[cfg(target_os = "macos")]
     use std::io::Write;
+    #[cfg(target_os = "macos")]
     use std::process::{Command, Stdio};
 
     const SERVICE: &str = "com.jamrsx.nexdb";
     const ACCOUNT: &str = "nexdb-license-key";
     /// Marks an encrypted file (older test builds wrote plain JSON).
     const MAGIC: &[u8; 4] = b"NXK1";
+    /// Linux without a keyring: encrypted with a key made from this PC's machine id.
+    pub const FALLBACK_MAGIC: &[u8; 4] = b"NXF1";
+
+    /// Linux: the key used when no Secret Service (GNOME Keyring, KWallet) answers. Weaker than
+    /// the keyring (anyone who can read /etc/machine-id can rebuild it), accepted in the design.
+    pub fn fallback_key(machine_id: &str) -> Vec<u8> {
+        Sha256::new().chain_update(b"nexdb-license-v1:").chain_update(machine_id.trim().as_bytes()).finalize().to_vec()
+    }
 
     fn hex(bytes: &[u8]) -> String {
         bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -315,6 +325,26 @@ pub(crate) mod dpapi {
         (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok()).collect()
     }
 
+    #[cfg(target_os = "linux")]
+    fn entry() -> Option<keyring::Entry> {
+        keyring::Entry::new(SERVICE, ACCOUNT).ok()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn read_key() -> Option<Vec<u8>> {
+        let key = unhex(entry()?.get_password().ok()?.trim())?;
+        (key.len() == 32).then_some(key)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn new_key() -> Result<Vec<u8>, String> {
+        let mut key = vec![0u8; 32];
+        getrandom::fill(&mut key).map_err(|e| format!("Couldn't make a key: {e}"))?;
+        entry().ok_or("No keyring")?.set_password(&hex(&key)).map_err(|e| e.to_string())?;
+        read_key().filter(|k| *k == key).ok_or_else(|| "The keyring didn't keep the license key.".to_string())
+    }
+
+    #[cfg(target_os = "macos")]
     fn read_key() -> Option<Vec<u8>> {
         let out = Command::new("/usr/bin/security")
             .args(["find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"])
@@ -325,6 +355,7 @@ pub(crate) mod dpapi {
         (out.status.success() && key.len() == 32).then_some(key)
     }
 
+    #[cfg(target_os = "macos")]
     fn new_key() -> Result<Vec<u8>, String> {
         let mut key = vec![0u8; 32];
         getrandom::fill(&mut key).map_err(|e| format!("Couldn't make a key: {e}"))?;
@@ -358,16 +389,24 @@ pub(crate) mod dpapi {
     }
 
     pub fn seal(key: &[u8], nonce: &[u8; 16], data: &[u8]) -> Vec<u8> {
+        seal_as(MAGIC, key, nonce, data)
+    }
+
+    pub fn open(key: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
+        open_as(MAGIC, key, sealed)
+    }
+
+    pub fn seal_as(magic: &[u8; 4], key: &[u8], nonce: &[u8; 16], data: &[u8]) -> Vec<u8> {
         let cipher: Vec<u8> = data.iter().zip(stream(key, nonce, data.len())).map(|(a, b)| a ^ b).collect();
-        let mut out = MAGIC.to_vec();
+        let mut out = magic.to_vec();
         out.extend_from_slice(nonce);
         out.extend_from_slice(&tag(key, nonce, &cipher));
         out.extend_from_slice(&cipher);
         out
     }
 
-    pub fn open(key: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
-        let rest = sealed.strip_prefix(MAGIC.as_slice())?;
+    pub fn open_as(magic: &[u8; 4], key: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
+        let rest = sealed.strip_prefix(magic.as_slice())?;
         if rest.len() < 48 {
             return None;
         }
@@ -380,19 +419,29 @@ pub(crate) mod dpapi {
     }
 
     pub fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
-        let key = match read_key() {
-            Some(k) => k,
-            None => new_key()?,
-        };
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
-        Ok(seal(&key, &nonce, data))
+        let key = match read_key() {
+            Some(k) => Ok(k),
+            None => new_key(),
+        };
+        #[cfg(target_os = "linux")]
+        if key.is_err() {
+            // No keyring on this desktop (or it's locked): the machine-id key instead.
+            let id = crate::platform::unix::machine_id().ok_or("Couldn't read this PC's machine id.")?;
+            return Ok(seal_as(FALLBACK_MAGIC, &fallback_key(&id), &nonce, data));
+        }
+        Ok(seal(&key?, &nonce, data))
     }
 
     pub fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
         if data.first() == Some(&b'{') {
             // Saved in plain form by an earlier test build; it is encrypted on the next save.
             return Some(data.to_vec());
+        }
+        #[cfg(target_os = "linux")]
+        if data.starts_with(FALLBACK_MAGIC) {
+            return open_as(FALLBACK_MAGIC, &fallback_key(&crate::platform::unix::machine_id()?), data);
         }
         open(&read_key()?, data)
     }
@@ -409,6 +458,27 @@ mod keychain_file_tests {
         let mut changed = sealed.clone();
         *changed.last_mut().unwrap() ^= 1;
         assert!(super::dpapi::open(&key, &changed).is_none(), "tampered");
+    }
+
+    #[test]
+    fn fallback_key_is_stable_per_machine() {
+        let a = super::dpapi::fallback_key("0123abcd");
+        assert_eq!(a.len(), 32);
+        assert_eq!(a, super::dpapi::fallback_key("0123abcd"));
+        assert_ne!(a, super::dpapi::fallback_key("ffff0000"));
+    }
+
+    #[test]
+    fn fallback_file_opens_with_the_machine_key_only() {
+        let key = super::dpapi::fallback_key("0123abcd");
+        let sealed = super::dpapi::seal_as(super::dpapi::FALLBACK_MAGIC, &key, &[2u8; 16], b"{\"token\":\"x\"}");
+        assert!(sealed.starts_with(b"NXF1"));
+        assert_eq!(super::dpapi::open_as(super::dpapi::FALLBACK_MAGIC, &key, &sealed).as_deref(), Some(b"{\"token\":\"x\"}".as_slice()));
+        // A keyring file (NXK1) is never read as a fallback file, and the other way round.
+        assert!(super::dpapi::open(&key, &sealed).is_none());
+        let mut changed = sealed.clone();
+        *changed.last_mut().unwrap() ^= 1;
+        assert!(super::dpapi::open_as(super::dpapi::FALLBACK_MAGIC, &key, &changed).is_none(), "tampered");
     }
 }
 

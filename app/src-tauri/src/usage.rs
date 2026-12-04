@@ -50,6 +50,8 @@ pub fn of(services: &[(String, u32)]) -> Vec<Usage> {
     let parents: HashMap<u32, u32> = sys
         .processes()
         .iter()
+        // Linux lists each thread as a process of its own: count only real processes.
+        .filter(|(_, p)| p.thread_kind().is_none())
         .filter_map(|(pid, p)| p.parent().map(|parent| (pid.as_u32(), parent.as_u32())))
         .collect();
     services
@@ -58,7 +60,7 @@ pub fn of(services: &[(String, u32)]) -> Vec<Usage> {
             let pids = tree(*pid, &parents);
             let (mut cpu, mut mem, mut n) = (0f32, 0u64, 0usize);
             for p in pids {
-                if let Some(proc_) = sys.process(Pid::from_u32(p)) {
+                if let Some(proc_) = sys.process(Pid::from_u32(p)).filter(|p| p.thread_kind().is_none()) {
                     cpu += proc_.cpu_usage();
                     mem += proc_.memory();
                     n += 1;
