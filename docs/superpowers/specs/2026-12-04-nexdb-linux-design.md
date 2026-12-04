@@ -72,8 +72,9 @@ Why: a third platform for the same paid product, following the Mac port (0.5.8) 
 
 - **Licenses:** a seat is a seat on any OS, as with Mac. The license server sends only a hashed
   machine id and needs no change; the website changes only on the download page.
-- **Releases:** one shared version for Windows, Mac and Linux, as 0.5.8 did for Mac. Linux is
-  part of a normal three-platform release; the `nexdb-release` skill gains a Linux step.
+- **Releases (user, 2026-12-04):** one shared version for Windows, Mac and Linux. The first
+  Linux release is **0.6.4**, all three platforms; every later update ships to all three under
+  the same number (0.6.5, …). The `nexdb-release` skill gains a Linux step.
 - **No tray (plain GNOME without the AppIndicator extension):** when the tray icon can't be
   shown, closing the window minimises it instead of hiding it, so the app never becomes
   unreachable. Ubuntu ships the AppIndicator extension, so Ubuntu gets the tray.
