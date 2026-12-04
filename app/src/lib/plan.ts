@@ -1,5 +1,5 @@
 import type { Settings } from "../Wizard";
-import { isMac, joinPath } from "./os";
+import { isUnix, joinPath } from "./os";
 import type { Choices } from "./catalog";
 import type { ScanReport } from "./scan";
 import type { Selections } from "../steps/Components";
@@ -142,7 +142,7 @@ function planSteps(
 
   steps.push({ id: "folders", title: "Create the install and projects folders", admin: false });
   // PHP and Apache Windows builds need the Visual C++ runtime. Unknown counts as missing.
-  if (!isMac && (installing("php") || installing("apache")) && !vcRuntimeOk(scan?.vc_runtime)) {
+  if (!isUnix && (installing("php") || installing("apache")) && !vcRuntimeOk(scan?.vc_runtime)) {
     steps.push({
       id: "vc-runtime",
       title: scan?.vc_runtime

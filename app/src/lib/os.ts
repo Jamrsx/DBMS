@@ -5,8 +5,11 @@ export const isMac = typeof navigator !== "undefined" && /Macintosh|Mac OS X/.te
 export const isLinux =
   typeof navigator !== "undefined" && /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
 
-/** Folder separator: `\` on Windows, `/` on macOS. */
-export const SEP = isMac ? "/" : "\\";
+/** macOS or Linux: `/` paths, no drive letters. */
+export const isUnix = isMac || isLinux;
+
+/** Folder separator: `\` on Windows, `/` on macOS and Linux. */
+export const SEP = isUnix ? "/" : "\\";
 
 /** "PC" or "Mac", for plain-language text. */
 export const COMPUTER = isMac ? "Mac" : "PC";
@@ -18,8 +21,8 @@ export function joinPath(base: string, ...parts: string[]): string {
 
 /** A full path for this OS: `C:\…` on Windows, `/…` on macOS. */
 export function isFullPath(path: string): boolean {
-  return isMac ? /^\/[^/]/.test(path) : /^[a-zA-Z]:\\[^\\]/.test(path);
+  return isUnix ? /^\/[^/]/.test(path) : /^[a-zA-Z]:\\[^\\]/.test(path);
 }
 
 /** Example install folder for hints when the real default isn't known yet. */
-export const EXAMPLE_ROOT = isMac ? "/Users/you/NexDB" : "C:\\NexDB";
+export const EXAMPLE_ROOT = isMac ? "/Users/you/NexDB" : isLinux ? "/home/you/NexDB" : "C:\\NexDB";

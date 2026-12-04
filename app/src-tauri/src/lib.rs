@@ -528,7 +528,15 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.set_title(&format!("NexDB {}", app.package_info().version));
             }
+            #[cfg(not(target_os = "linux"))]
             tray::setup(app.handle())?;
+            // Linux: a missing tray area must not stop NexDB; closing then minimises instead.
+            #[cfg(target_os = "linux")]
+            {
+                let created = tray::setup(app.handle()).is_ok();
+                let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+                tray::TRAY_SHOWN.store(tray::tray_likely_visible(&desktop, created), std::sync::atomic::Ordering::Relaxed);
+            }
             // Check which versions the official sites offer today (quietly; at most every 12 hours).
             tauri::async_runtime::spawn(async { let _ = livecatalog::refresh(false).await; });
             license::watch_end(app.handle().clone());
@@ -592,7 +600,11 @@ pub fn run() {
                 // Closing the main window keeps NexDB and its services running in the tray.
                 tauri::WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                     api.prevent_close();
-                    let _ = window.hide();
+                    if tray::TRAY_SHOWN.load(std::sync::atomic::Ordering::Relaxed) {
+                        let _ = window.hide();
+                    } else {
+                        let _ = window.minimize();
+                    }
                 }
                 // A closed terminal window takes its PowerShell sessions with it.
                 tauri::WindowEvent::Destroyed => {

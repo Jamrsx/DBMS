@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { inDesktopApp, runSystemScan, type ComponentFinding, type ScanReport } from "../lib/scan";
-import { COMPUTER, isMac } from "../lib/os";
+import { COMPUTER, isUnix } from "../lib/os";
 
 /** Space a default stack (Apache, PHP, MySQL, Node, Composer) needs, with headroom. */
 const REQUIRED_BYTES = 2 * 2 ** 30;
@@ -119,7 +119,7 @@ function ScanResults({ report, onRescan }: { report: ScanReport; onRescan: () =>
         <h2 id="system-heading">System</h2>
         <ul className="check-list">
           {/* Windows only: Mac builds don't need Microsoft's runtime. */}
-          {!isMac && (
+          {!isUnix && (
             <li className="check">
               <span className={`dot ${report.vc_runtime ? "dot-ok" : "dot-warn"}`} aria-hidden="true" />
               <span className="check-main">Visual C++ runtime</span>

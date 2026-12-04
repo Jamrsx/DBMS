@@ -1,6 +1,6 @@
 import { Monitor, Moon, Sparkles, Sun } from "lucide-react";
 import { useGlass, useTheme, type ThemeChoice } from "../lib/theme";
-import { COMPUTER, isMac } from "../lib/os";
+import { COMPUTER, isLinux, isMac } from "../lib/os";
 
 const OPTIONS: { value: ThemeChoice; label: string; Icon: typeof Sun }[] = [
   { value: "light", label: "Light", Icon: Sun },
@@ -29,7 +29,8 @@ export function ThemeToggle() {
           </label>
         ))}
       </fieldset>
-      <GlassToggle />
+      {/* Linux windows have no see-through blur, so the Glass look isn't offered there. */}
+      {!isLinux && <GlassToggle />}
     </div>
   );
 }

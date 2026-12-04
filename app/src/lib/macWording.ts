@@ -1,4 +1,4 @@
-import { isMac } from "./os";
+import { isLinux, isMac } from "./os";
 /**
  * macOS: NexDB's screens were written for Windows ("this PC", "Windows asks for your
  * permission", "Recycle Bin"). On a Mac this rewrites those phrases as text appears, in the
@@ -47,9 +47,33 @@ const NEXDB_PATH = /C:\\NexDB((?:\\[\w.{}"|-]*)*)/g;
 /** Elements whose text belongs to the user or a program, not to NexDB. */
 const RAW = "code, pre, textarea, input, select, kbd, samp, .xterm, [data-raw], [contenteditable]";
 
-export function macWording(text: string): string {
+/** Linux: the same rewrite with Linux's words (pkexec asks for the password; GNOME's Files). */
+const LINUX_PHRASES: [RegExp, string][] = [
+  [/Windows asks for your permission/g, "Linux asks for your password"],
+  [/Windows asks for permission/g, "Linux asks for your password"],
+  [/Windows asks you to confirm/g, "Linux asks for your password"],
+  [/Windows will ask you to confirm/g, "Linux will ask for your password to confirm"],
+  [/Windows asks once/g, "Linux asks for your password once"],
+  [/Windows asks/g, "Linux asks"],
+  [/Waiting for Windows/g, "Waiting for Linux"],
+  [/until Windows knows them/g, "until Linux knows them"],
+  [/until Windows trusts it/g, "until Linux trusts it"],
+  [/Windows trusts/g, "Linux trusts"],
+  [/Windows Firewall/g, "the firewall"],
+  [/Windows administrator/g, "administrator"],
+  [/As Windows has it/g, "As Linux has it"],
+  [/how Windows had it/g, "how Linux had it"],
+  [/Recycle Bin/g, "Trash"],
+  [/File Explorer/g, "Files"],
+  [/Open in Explorer/g, "Show in Files"],
+  [/from Explorer/g, "from Files"],
+  [/\bcmd, PowerShell and/g, "Terminal and"],
+  [/\bPowerShell\b/g, "Terminal"],
+];
+
+export function macWording(text: string, phrases: [RegExp, string][] = PHRASES): string {
   let out = text;
-  for (const [pattern, replacement] of PHRASES) out = out.replace(pattern, replacement);
+  for (const [pattern, replacement] of phrases) out = out.replace(pattern, replacement);
   return out.replace(NEXDB_PATH, (_, rest: string) => `~/NexDB${rest.replace(/\\/g, "/")}`);
 }
 
@@ -58,7 +82,7 @@ function fixNode(node: Node) {
     const parent = node.parentElement;
     if (!parent || parent.closest(RAW)) return;
     const text = node.nodeValue ?? "";
-    const fixed = macWording(text);
+    const fixed = osWording(text);
     if (fixed !== text) node.nodeValue = fixed;
     return;
   }
@@ -68,7 +92,7 @@ function fixNode(node: Node) {
   for (const attr of ["title", "aria-label", "placeholder"]) {
     const value = el.getAttribute(attr);
     if (value) {
-      const fixed = macWording(value);
+      const fixed = osWording(value);
       if (fixed !== value) el.setAttribute(attr, fixed);
     }
   }
@@ -78,10 +102,15 @@ function fixNode(node: Node) {
 
 /** For text the page can't show itself (window.confirm): Mac wording on a Mac. */
 export function forThisOs(text: string): string {
-  return isMac ? macWording(text) : text;
+  return osWording(text);
 }
 
-/** Starts rewriting on a Mac; call once at startup. */
+/** This OS's wording: Mac phrases on a Mac, Linux phrases on Linux, unchanged on Windows. */
+function osWording(text: string): string {
+  return isMac ? macWording(text) : isLinux ? macWording(text, LINUX_PHRASES) : text;
+}
+
+/** Starts rewriting on a Mac or Linux; call once at startup. */
 export function startMacWording(root: HTMLElement) {
   fixNode(root);
   new MutationObserver((changes) => {

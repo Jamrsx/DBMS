@@ -211,8 +211,78 @@ mod startup {
     }
 }
 
+/// Whether the tray icon can be seen. When it can't (plain GNOME without the AppIndicator
+/// extension), closing the main window minimises it instead of hiding it, so NexDB never
+/// becomes unreachable.
+pub static TRAY_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Linux: whether a tray icon is likely visible on this desktop (`XDG_CURRENT_DESKTOP`).
+/// Ubuntu ("ubuntu:GNOME") and Pop!_OS ship the AppIndicator extension; plain GNOME doesn't.
+pub fn tray_likely_visible(desktop: &str, created: bool) -> bool {
+    if !created {
+        return false;
+    }
+    let d = desktop.to_ascii_lowercase();
+    let gnome = d.split(':').any(|p| p == "gnome");
+    !gnome || d.split(':').any(|p| p == "ubuntu" || p == "pop")
+}
+
+/// Linux: the `.desktop` file in ~/.config/autostart that starts NexDB in the tray at login.
+pub fn desktop_entry(exe: &str) -> String {
+    format!(
+        "[Desktop Entry]
+Type=Application
+Name=NexDB
+Exec=\"{exe}\" {}
+Icon=nexdb
+X-GNOME-Autostart-enabled=true
+NoDisplay=true
+",
+        TRAY_ARG
+    )
+}
+
+/// Linux: ~/.config/autostart/nexdb.desktop starts NexDB in the tray at login.
+#[cfg(target_os = "linux")]
+mod startup {
+    use std::path::PathBuf;
+
+    fn file() -> PathBuf {
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| crate::platform::unix::home().join(".config"));
+        config.join("autostart").join("nexdb.desktop")
+    }
+
+    pub fn get() -> bool {
+        file().is_file()
+    }
+
+    pub fn set(on: bool) -> Result<(), String> {
+        let path = file();
+        if !on {
+            return match std::fs::remove_file(&path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(format!("Couldn't remove NexDB from login items: {e}")),
+            };
+        }
+        // An AppImage runs from a temporary mount; $APPIMAGE is the file the user keeps.
+        let exe = std::env::var("APPIMAGE")
+            .ok()
+            .filter(|p| !p.is_empty())
+            .map(Ok)
+            .unwrap_or_else(|| std::env::current_exe().map(|p| p.display().to_string()).map_err(|e| e.to_string()))?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&path, super::desktop_entry(&exe)).map_err(|e| format!("Couldn't add NexDB to login items: {e}"))
+    }
+}
+
 /// macOS: a LaunchAgent in ~/Library/LaunchAgents starts NexDB in the tray at login.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 mod startup {
     use std::path::PathBuf;
 
@@ -270,4 +340,29 @@ pub fn autostart_get() -> bool {
 #[tauri::command]
 pub fn autostart_set(on: bool) -> Result<(), String> {
     startup::set(on)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tray_is_trusted_except_on_plain_gnome() {
+        assert!(tray_likely_visible("ubuntu:GNOME", true));
+        assert!(tray_likely_visible("pop:GNOME", true));
+        assert!(tray_likely_visible("KDE", true));
+        assert!(tray_likely_visible("X-Cinnamon", true));
+        assert!(!tray_likely_visible("GNOME", true));
+        assert!(!tray_likely_visible("ubuntu:GNOME", false));
+    }
+
+    #[test]
+    fn autostart_entry_starts_nexdb_in_the_tray() {
+        let e = desktop_entry("/opt/NexDB/nexdb");
+        assert!(e.starts_with("[Desktop Entry]
+"));
+        assert!(e.contains(&format!("Exec=\"/opt/NexDB/nexdb\" {TRAY_ARG}
+")), "{e}");
+        assert!(e.contains("X-GNOME-Autostart-enabled=true"));
+    }
 }

@@ -1,7 +1,7 @@
 import { ShieldCheck } from "lucide-react";
 import { LABEL_TEXT, type Choices, type ComponentChoices } from "../lib/catalog";
 import type { Install, ScanReport } from "../lib/scan";
-import { COMPUTER, isMac } from "../lib/os";
+import { COMPUTER, isLinux, isMac } from "../lib/os";
 
 /** What the user picked for one component. */
 export interface Selection {
@@ -251,7 +251,7 @@ function VersionPicker({
                 v.note,
                 v.downloadable
                   ? v.download_size && `${Math.round(v.download_size / 2 ** 20)} MB`
-                  : `No ${isMac ? "Mac" : "Windows"} download yet`,
+                  : `No ${isMac ? "Mac" : isLinux ? "Linux" : "Windows"} download yet`,
               ]
                 .filter(Boolean)
                 .join(" · ")}
