@@ -956,9 +956,20 @@ pub fn sync_hosts_elevated(hosts: &[String]) -> Result<(), String> {
 
 /// Writes the hosts block on macOS: one password prompt, then the DNS cache is flushed so
 /// the new addresses work at once.
+/// The admin command that puts the new hosts file in place. macOS also clears its name cache;
+/// Linux (systemd-resolved, nss-files) reads /etc/hosts afresh by itself.
+pub fn hosts_copy_script(src: &str, dst: &str, mac: bool) -> String {
+    use crate::platform::sh_quote;
+    let copy = format!("/bin/cat {} > {}", sh_quote(src), sh_quote(dst));
+    if mac {
+        format!("{copy} && /usr/bin/dscacheutil -flushcache; /usr/bin/killall -HUP mDNSResponder; true")
+    } else {
+        copy
+    }
+}
+
 #[cfg(not(windows))]
 pub fn sync_hosts_elevated(hosts: &[String]) -> Result<(), String> {
-    use crate::platform::sh_quote;
     let current = fs::read_to_string(hosts_path()).unwrap_or_default();
     let updated = apply_block(&current, hosts);
     if updated == current {
@@ -969,11 +980,7 @@ pub fn sync_hosts_elevated(hosts: &[String]) -> Result<(), String> {
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let src = dir.join("hosts.new");
     fs::write(&src, &updated).map_err(|e| e.to_string())?;
-    let script = format!(
-        "/bin/cat {} > {} && /usr/bin/dscacheutil -flushcache; /usr/bin/killall -HUP mDNSResponder; true",
-        sh_quote(&src.display().to_string()),
-        sh_quote(&hosts_path().display().to_string())
-    );
+    let script = hosts_copy_script(&src.display().to_string(), &hosts_path().display().to_string(), cfg!(target_os = "macos"));
     let result = crate::platform::unix::run_as_admin(&script);
     let _ = fs::remove_dir_all(&dir);
     result?;
@@ -986,6 +993,14 @@ pub fn sync_hosts_elevated(hosts: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosts_copy_script_flushes_caches_only_on_mac() {
+        let mac = hosts_copy_script("/tmp/h.new", "/etc/hosts", true);
+        assert!(mac.starts_with("/bin/cat '/tmp/h.new' > '/etc/hosts'") && mac.contains("mDNSResponder"));
+        let linux = hosts_copy_script("/tmp/h.new", "/etc/hosts", false);
+        assert_eq!(linux, "/bin/cat '/tmp/h.new' > '/etc/hosts'");
+    }
 
     /// A monorepo like parish/: an API in Backend/public, a Vite app in web, a built site in docs/dist.
     fn monorepo() -> tempfile::TempDir {

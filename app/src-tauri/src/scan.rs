@@ -293,7 +293,7 @@ fn mac_known_paths(id: &str) -> &'static [(&'static str, &'static str)] {
 /// macOS: /usr/bin/git without Apple's developer tools is a stub that pops up an install
 /// dialog when run, so the scan leaves it alone.
 fn is_mac_git_stub(path: &Path) -> bool {
-    cfg!(not(windows))
+    cfg!(target_os = "macos")
         && path == Path::new("/usr/bin/git")
         && !Path::new("/Library/Developer/CommandLineTools/usr/bin/git").exists()
         && !Path::new("/Applications/Xcode.app").exists()

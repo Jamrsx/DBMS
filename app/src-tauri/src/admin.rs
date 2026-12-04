@@ -105,9 +105,14 @@ pub fn vc_result(code: Option<i32>) -> Result<String, String> {
 }
 
 /// Where the local certificate authority lives: per-user, so other accounts can't read its key.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn ca_dir() -> PathBuf {
     crate::platform::unix::home().join("Library/Application Support/DevManager/ca")
+}
+
+#[cfg(target_os = "linux")]
+pub fn ca_dir() -> PathBuf {
+    crate::platform::local_data_dir().join("DevManager").join("ca")
 }
 
 #[cfg(windows)]

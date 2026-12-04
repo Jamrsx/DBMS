@@ -2454,7 +2454,12 @@ async fn uninstall_app(app: tauri::AppHandle, stack: tauri::State<'_, Stack>, de
         app.exit(0);
         Ok(Vec::new())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = (&app, &stack, delete_folder);
+        Err("Uninstalling from inside NexDB comes in a later update. For now: sudo apt remove nexdb".into())
+    }
+    #[cfg(target_os = "macos")]
     {
         if let Ok((_, _, sup)) = stack.get() {
             let sup = sup.clone();

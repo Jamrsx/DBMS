@@ -83,7 +83,7 @@ pub fn delete(root: &Path) -> Result<(), String> {
 /// macOS has no uninstaller, so NexDB undoes what it added to the Mac itself (Settings →
 /// Updates → Uninstall NexDB). Servers must be stopped first. Returns what couldn't be done,
 /// in plain words; an empty list means everything went.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn remove_from_mac(config_dir: Option<&Path>, delete_folder: bool) -> Vec<String> {
     let mut problems = Vec::new();
     let mut note = |r: Result<(), String>, what: &str| {
@@ -199,7 +199,7 @@ fn dialog(script: &str) -> Option<String> {
 }
 
 /// macOS: moves NexDB.app (the bundle this program runs from) to the Trash through Finder.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn trash_app() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let app = exe

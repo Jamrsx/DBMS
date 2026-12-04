@@ -66,8 +66,39 @@ const KNOWN_MAC: &[(&str, &str, &[&str])] = &[
     ("sublime", "Sublime Text", &["Sublime Text.app"]),
 ];
 
+/// Linux: editors are found by their commands on PATH (and the usual extra folders).
+const KNOWN_LINUX: &[(&str, &str, &[&str])] = &[
+    ("vscode", "VS Code", &["code"]),
+    ("cursor", "Cursor", &["cursor"]),
+    ("windsurf", "Windsurf", &["windsurf"]),
+    ("zed", "Zed", &["zed", "zeditor"]),
+    ("phpstorm", "PhpStorm", &["phpstorm", "phpstorm.sh"]),
+    ("webstorm", "WebStorm", &["webstorm", "webstorm.sh"]),
+    ("sublime", "Sublime Text", &["subl"]),
+];
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn find_commands(dirs: &[PathBuf]) -> Vec<Editor> {
+    KNOWN_LINUX
+        .iter()
+        .filter_map(|(id, name, cmds)| {
+            let exe = dirs.iter().flat_map(|d| cmds.iter().map(move |c| d.join(c))).find(|p| p.is_file())?;
+            Some(Editor { id, name, exe })
+        })
+        .collect()
+}
+
+/// Every known editor found on this PC: PATH, ~/.local/bin, snaps.
+#[cfg(target_os = "linux")]
+pub fn installed() -> Vec<Editor> {
+    let mut dirs: Vec<PathBuf> = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
+    let home = crate::platform::unix::home();
+    dirs.extend([home.join(".local/bin"), PathBuf::from("/snap/bin"), PathBuf::from("/usr/local/bin"), PathBuf::from("/usr/bin")]);
+    find_commands(&dirs)
+}
+
 /// Every known editor found on this Mac; `exe` is the `.app` bundle.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn installed() -> Vec<Editor> {
     let bases = [PathBuf::from("/Applications"), crate::platform::unix::home().join("Applications")];
     KNOWN_MAC
@@ -105,10 +136,14 @@ pub fn open(id: &str, folder: &Path) -> Result<(), String> {
     let mut cmd = std::process::Command::new(&editor.exe);
     #[cfg(windows)]
     cmd.arg(folder);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     let mut cmd = std::process::Command::new("/usr/bin/open");
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     cmd.arg("-a").arg(&editor.exe).arg(folder);
+    #[cfg(target_os = "linux")]
+    let mut cmd = std::process::Command::new(&editor.exe);
+    #[cfg(target_os = "linux")]
+    cmd.arg(folder);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -131,6 +166,17 @@ mod tests {
         let found = find(&[dir.path().to_path_buf()]);
         assert_eq!(found.iter().map(|e| e.id).collect::<Vec<_>>(), ["vscode"]);
         assert_eq!(found[0].exe, code);
+    }
+
+    #[test]
+    fn finds_linux_editors_by_their_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        for f in ["code", "phpstorm", "notes.txt"] {
+            std::fs::write(dir.path().join(f), "").unwrap();
+        }
+        let found = find_commands(&[dir.path().to_path_buf()]);
+        assert_eq!(found.iter().map(|e| e.id).collect::<Vec<_>>(), ["vscode", "phpstorm"]);
+        assert_eq!(found[0].exe, dir.path().join("code"));
     }
 
     /// `cargo test real_editors -- --ignored --nocapture`

@@ -81,7 +81,7 @@ pub fn find_ngrok(saved: Option<&str>) -> Option<PathBuf> {
 }
 
 /// ngrok's official download for this Mac's chip (always its newest stable version).
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn ngrok_download_url() -> &'static str {
     if cfg!(target_arch = "aarch64") {
         "https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-darwin-arm64.zip"
@@ -92,7 +92,7 @@ fn ngrok_download_url() -> &'static str {
 
 /// Apple's signature details of a program: `codesign` checks it is intact and signed through
 /// Apple's chain; the "Authority" lines name who signed it.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn signed_by_ngrok(exe: &Path) -> Result<(), String> {
     let verify = Command::new("/usr/bin/codesign")
         .args(["--verify", "--strict"])
@@ -111,15 +111,22 @@ fn signed_by_ngrok(exe: &Path) -> Result<(), String> {
 }
 
 /// The signer is an Apple Developer ID issued to ngrok.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn ngrok_authority(codesign_details: &str) -> bool {
     codesign_details
         .lines()
         .any(|l| l.starts_with("Authority=Developer ID Application:") && l.to_lowercase().contains("ngrok"))
 }
 
+/// Linux: ngrok's Linux download carries no signature NexDB can check, so the user installs it
+/// from ngrok's own page (or `sudo snap install ngrok`); NexDB finds it on PATH.
+#[cfg(target_os = "linux")]
+pub async fn install_ngrok(_root: &Path) -> Result<PathBuf, String> {
+    Err("Install ngrok from ngrok.com/download (or run: sudo snap install ngrok), then press Check again.".into())
+}
+
 /// macOS: puts ngrok in `<root>/bin/ngrok/ngrok`, only if Apple's signature says ngrok made it.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub async fn install_ngrok(root: &Path) -> Result<PathBuf, String> {
     let bytes = reqwest::Client::builder()
         .user_agent(concat!("NexDB/", env!("CARGO_PKG_VERSION")))
