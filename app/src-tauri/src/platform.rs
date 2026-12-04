@@ -363,10 +363,13 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn linux_data_dir_follows_xdg() {
-        std::env::remove_var("LOCALAPPDATA");
-        std::env::set_var("XDG_DATA_HOME", "/tmp/nexdb-xdg");
+        // SAFETY: only this test reads these two variables.
+        unsafe {
+            std::env::remove_var("LOCALAPPDATA");
+            std::env::set_var("XDG_DATA_HOME", "/tmp/nexdb-xdg");
+        }
         assert_eq!(local_data_dir(), PathBuf::from("/tmp/nexdb-xdg"));
-        std::env::remove_var("XDG_DATA_HOME");
+        unsafe { std::env::remove_var("XDG_DATA_HOME") };
         assert_eq!(local_data_dir(), unix::home().join(".local/share"));
     }
 
