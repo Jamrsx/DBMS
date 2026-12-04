@@ -348,8 +348,6 @@ mod tests {
 
     // Uses Windows paths (C:\..., .exe); macOS behaviour is covered by the Mac check run.
 
-    #[cfg(windows)]
-
     #[test]
     fn shell_args_per_os() {
         let rc = Path::new("/home/me/NexDB/etc/bash/bashrc");
@@ -361,6 +359,7 @@ mod tests {
         assert!(BASH_RC.contains(". \"$HOME/.bashrc\"") && BASH_RC.contains("export PATH=\"$NEXDB_PATH_FIRST:$PATH\""));
     }
 
+    #[cfg(windows)]
     #[test]
     fn path_puts_nexdb_tools_first() {
         let dir = tempfile::tempdir().unwrap();
