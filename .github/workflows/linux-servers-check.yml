@@ -1,0 +1,29 @@
+# Starts every Linux server download in catalog/catalog.json on a bare Ubuntu 22.04 (the oldest
+# Linux NexDB supports): checksum, unpack, version check, missing libraries.
+# Runs when the catalog changes on linux-port, or by hand.
+
+name: NexDB Linux servers check
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [linux-port]
+    paths: ["catalog/catalog.json", "scripts/linux-servers/**", ".github/workflows/linux-servers-check.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    steps:
+      # Only what a fresh Ubuntu Desktop also has: no build tools, no extra libraries.
+      - name: Bare system
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 xz-utils git
+
+      - uses: actions/checkout@v4
+
+      - name: Start every Linux download
+        run: python3 scripts/linux-servers/smoke.py
