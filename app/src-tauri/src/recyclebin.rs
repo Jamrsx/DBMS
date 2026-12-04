@@ -6,7 +6,7 @@ use std::path::Path;
 #[cfg(windows)]
 use std::process::Command;
 
-#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Clone)]
 pub struct Deleted {
     /// The project's name (its folder name before it was deleted).
     pub name: String,
@@ -41,7 +41,7 @@ fn ps_quote(s: &str) -> String {
 /// macOS: what NexDB moved to the Trash. Apps can't read the Trash without Full Disk Access, so
 /// NexDB keeps its own record of where Finder put each project, and asks Finder (which may) to
 /// check and move it back.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 mod mac {
     use super::Deleted;
     use serde::{Deserialize, Serialize};
@@ -124,7 +124,7 @@ mod mac {
 }
 
 /// macOS: remembers where Finder put a project NexDB moved to the Trash.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn remember(www: &Path, name: &str, trash_path: &str) {
     let mut records = mac::load();
     records.push(mac::Record {
@@ -138,7 +138,7 @@ pub fn remember(www: &Path, name: &str, trash_path: &str) {
 
 /// macOS: projects NexDB moved to the Trash that are still there, newest first. Ones emptied
 /// from the Trash are forgotten.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn list(www: &Path) -> Result<Vec<Deleted>, String> {
     let records = mac::load();
     let (mine, others): (Vec<_>, Vec<_>) = records.into_iter().partition(|r| mac::same_dir(&r.www, www));
@@ -153,7 +153,7 @@ pub fn list(www: &Path) -> Result<Vec<Deleted>, String> {
 }
 
 /// macOS: Finder moves the project back into the projects folder, under its old name.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn restore(www: &Path, item: &Deleted) -> Result<(), String> {
     if crate::projects::host_label(&item.name).is_none() && !item.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err("That item can't be restored here.".into());
@@ -183,6 +183,47 @@ pub fn restore(www: &Path, item: &Deleted) -> Result<(), String> {
     records.remove(pos);
     let _ = mac::save(&records);
     Ok(())
+}
+
+/// Linux: folders in the Trash (freedesktop: ~/.local/share/Trash) deleted from `www`, newest first.
+/// `path` is the Trash's own id for the item.
+#[cfg(target_os = "linux")]
+pub fn list(www: &Path) -> Result<Vec<Deleted>, String> {
+    let items = trash::os_limited::list().map_err(|e| format!("Couldn't read the Trash: {e}"))?;
+    let www = std::fs::canonicalize(www).unwrap_or_else(|_| www.to_path_buf());
+    let mut out: Vec<Deleted> = items
+        .into_iter()
+        .filter(|i| std::fs::canonicalize(&i.original_parent).unwrap_or_else(|_| i.original_parent.clone()) == www)
+        .map(|i| Deleted {
+            name: std::ffi::OsString::from(i.name).to_string_lossy().to_string(),
+            deleted: i.time_deleted,
+            path: std::ffi::OsString::from(i.id).to_string_lossy().to_string(),
+        })
+        .collect();
+    out.sort_by(|a, b| b.deleted.cmp(&a.deleted));
+    Ok(out)
+}
+
+/// Linux: puts a project from the Trash back in `www` under its old name.
+#[cfg(target_os = "linux")]
+pub fn restore(www: &Path, item: &Deleted) -> Result<(), String> {
+    if crate::projects::host_label(&item.name).is_none() && !item.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("That item can't be restored here.".into());
+    }
+    if www.join(&item.name).exists() {
+        return Err(format!("A project named \"{}\" already exists. Rename it first, then restore this one.", item.name));
+    }
+    // Only something the Trash holds that came from this projects folder.
+    let found = trash::os_limited::list()
+        .map_err(|e| format!("Couldn't read the Trash: {e}"))?
+        .into_iter()
+        .find(|i| std::ffi::OsString::from(i.id.clone()).to_string_lossy() == item.path.as_str())
+        .ok_or("That project isn't in the Trash any more.")?;
+    let www_real = std::fs::canonicalize(www).unwrap_or_else(|_| www.to_path_buf());
+    if std::fs::canonicalize(&found.original_parent).unwrap_or_else(|_| found.original_parent.clone()) != www_real {
+        return Err("That item can't be restored here.".into());
+    }
+    trash::os_limited::restore_all([found]).map_err(|e| format!("Couldn't restore {}: {e}", item.name))
 }
 
 /// Folders in the bin that were deleted from `www`, newest first.
@@ -236,6 +277,23 @@ pub fn restore(www: &Path, item: &Deleted) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_trash_lists_and_restores_a_project() {
+        let home = crate::platform::unix::home();
+        let www = tempfile::tempdir_in(&home).unwrap();
+        let name = format!("nexdb-trash-test-{}", std::process::id());
+        std::fs::create_dir_all(www.path().join(&name)).unwrap();
+        std::fs::write(www.path().join(&name).join("index.php"), "<?php").unwrap();
+        crate::projectops::recycle(www.path(), &name).unwrap();
+        assert!(!www.path().join(&name).exists());
+        let listed = list(www.path()).unwrap();
+        let item = listed.iter().find(|d| d.name == name).expect("in the Trash").clone();
+        restore(www.path(), &item).unwrap();
+        assert!(www.path().join(&name).join("index.php").is_file());
+        assert!(list(www.path()).unwrap().iter().all(|d| d.name != name));
+    }
 
     /// Recycles a temp project, finds it in the real bin, and restores it.
     /// `cargo test real_recycle_and_restore -- --ignored --nocapture`

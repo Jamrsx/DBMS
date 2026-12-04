@@ -174,8 +174,15 @@ pub fn rename(www: &Path, old: &str, new: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Linux: moves the project folder to the Trash (freedesktop), so it can be restored.
+#[cfg(target_os = "linux")]
+pub fn recycle(www: &Path, name: &str) -> Result<(), String> {
+    let dir = crate::projects::project_dir(www, name).ok_or("That project doesn't exist any more.")?;
+    trash::delete(&dir).map_err(|e| format!("Couldn't move the project to the Trash: {e}"))
+}
+
 /// macOS: moves the project folder to the Trash through Finder, so "Put Back" works.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 pub fn recycle(www: &Path, name: &str) -> Result<(), String> {
     let dir = crate::projects::project_dir(www, name).ok_or("That project doesn't exist any more.")?;
     // Finder answers with where it put it, so NexDB can bring it back later.

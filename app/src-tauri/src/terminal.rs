@@ -96,6 +96,32 @@ fn split_complete(bytes: &[u8]) -> usize {
     }
 }
 
+/// Linux bash: NexDB's terminal runs the user's ~/.bashrc (aliases, prompt), then puts NexDB's
+/// folders back at the front, since ~/.bashrc may add others (or "PHP for other terminals").
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+const BASH_RC: &str = "# Made by NexDB for its Terminal: runs your own ~/.bashrc, then keeps NexDB's tools first.
+[ -f \"$HOME/.bashrc\" ] && . \"$HOME/.bashrc\"
+[ -n \"$NEXDB_PATH_FIRST\" ] && export PATH=\"$NEXDB_PATH_FIRST:$PATH\"
+";
+
+#[cfg_attr(windows, allow(dead_code))]
+fn bash_rc_path(root: &Path) -> PathBuf {
+    root.join("etc").join("bash").join("bashrc")
+}
+
+/// The shell's arguments: macOS (and zsh anywhere) starts a login shell; Linux bash starts with
+/// NexDB's rc file. `script` runs one command and exits.
+#[cfg_attr(windows, allow(dead_code))]
+fn unix_shell_args(shell: &str, script: Option<&str>, bash_rc: &Path, linux: bool) -> Vec<String> {
+    let bash = linux && shell.ends_with("bash");
+    match (script, bash) {
+        (Some(s), true) => vec!["-c".into(), s.into()],
+        (Some(s), false) => vec!["-l".into(), "-c".into(), s.into()],
+        (None, true) => vec!["--rcfile".into(), bash_rc.display().to_string(), "-i".into()],
+        (None, false) => vec!["-l".into()],
+    }
+}
+
 /// macOS zsh: a login shell runs Apple's path_helper and the user's own ~/.zprofile, which put
 /// /usr/local/bin, Homebrew and the like in front of NexDB's tools. NexDB's startup files (in
 /// `etc/zsh`, used through ZDOTDIR) load the user's own files first, then put NexDB's folders
@@ -174,12 +200,12 @@ fn shell_command(
     let mut cmd = CommandBuilder::new(crate::platform::unix::user_shell());
     #[cfg(not(windows))]
     {
-        cmd.arg("-l");
-        if let [flag, script] = extra {
-            if flag.eq_ignore_ascii_case("-Command") {
-                cmd.args(["-c", script]);
-            }
-        }
+        let script = match extra {
+            [flag, script] if flag.eq_ignore_ascii_case("-Command") => Some(*script),
+            _ => None,
+        };
+        let shell = crate::platform::unix::user_shell();
+        cmd.args(unix_shell_args(&shell, script, &bash_rc_path(root), cfg!(target_os = "linux")));
         cmd.env("TERM", "xterm-256color");
     }
     let existing = std::env::var("PATH").unwrap_or_default();
@@ -207,6 +233,14 @@ fn shell_command(
     {
         cmd.env("MYSQL_UNIX_PORT", crate::platform::mysql_socket(root));
         zsh_keeps_nexdb_first(root, &mut cmd, &dirs);
+        #[cfg(target_os = "linux")]
+        if crate::platform::unix::user_shell().ends_with("bash") {
+            let rc = bash_rc_path(root);
+            if rc.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok()) {
+                let _ = std::fs::write(&rc, BASH_RC);
+            }
+            cmd.env("NEXDB_PATH_FIRST", dirs.iter().map(|d| d.display().to_string()).collect::<Vec<_>>().join(":"));
+        }
     }
     if php_ini.join("php.ini").is_file() {
         cmd.env("PHPRC", php_ini);
@@ -315,6 +349,17 @@ mod tests {
     // Uses Windows paths (C:\..., .exe); macOS behaviour is covered by the Mac check run.
 
     #[cfg(windows)]
+
+    #[test]
+    fn shell_args_per_os() {
+        let rc = Path::new("/home/me/NexDB/etc/bash/bashrc");
+        assert_eq!(unix_shell_args("/bin/zsh", None, rc, false), ["-l"]);
+        assert_eq!(unix_shell_args("/bin/zsh", Some("php -v"), rc, false), ["-l", "-c", "php -v"]);
+        assert_eq!(unix_shell_args("/bin/bash", None, rc, true), ["--rcfile", "/home/me/NexDB/etc/bash/bashrc", "-i"]);
+        assert_eq!(unix_shell_args("/bin/bash", Some("php -v"), rc, true), ["-c", "php -v"]);
+        assert_eq!(unix_shell_args("/usr/bin/zsh", None, rc, true), ["-l"]);
+        assert!(BASH_RC.contains(". \"$HOME/.bashrc\"") && BASH_RC.contains("export PATH=\"$NEXDB_PATH_FIRST:$PATH\""));
+    }
 
     #[test]
     fn path_puts_nexdb_tools_first() {

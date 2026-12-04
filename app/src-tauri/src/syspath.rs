@@ -218,7 +218,7 @@ fn read_paths() -> (String, String) {
     (machine, user)
 }
 
-/// macOS: PATH as a new Terminal window has it (after ~/.zprofile).
+/// macOS and Linux: PATH as a new terminal has it (after ~/.zprofile or ~/.profile).
 #[cfg(not(windows))]
 fn read_paths() -> (String, String) {
     (crate::platform::unix::login_path(), String::new())
@@ -314,10 +314,25 @@ fn put_first(shims: &Path, on: bool) -> Result<(), String> {
     set_system_path(&with_dir(&read_paths().0, shims, on))
 }
 
+/// Linux: a marked block in ~/.profile (login shells) and ~/.bashrc (terminal windows; bash is
+/// Ubuntu's default), and in ~/.zshrc when the user has one. No password needed.
+#[cfg(target_os = "linux")]
+fn put_first(shims: &Path, on: bool) -> Result<(), String> {
+    put_first_in(&crate::platform::unix::home(), shims, on)
+}
+
+#[cfg(target_os = "linux")]
+fn put_first_in(home: &Path, shims: &Path, on: bool) -> Result<(), String> {
+    let block = on.then(|| profile_block(shims));
+    set_profile_block(&home.join(".profile"), block.as_deref(), true)?;
+    set_profile_block(&home.join(".bashrc"), block.as_deref(), true)?;
+    set_profile_block(&home.join(".zshrc"), block.as_deref(), false)
+}
+
 /// macOS: a marked block in ~/.zprofile (zsh, the Mac default) and, if the user has one,
 /// ~/.bash_profile. No password is needed: these are the user's own files. New Terminal
 /// windows pick it up; ones already open keep their PATH.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn put_first(shims: &Path, on: bool) -> Result<(), String> {
     let home = crate::platform::unix::home();
     let block = on.then(|| profile_block(shims));
@@ -412,6 +427,33 @@ mod tests {
         assert!(on.contains("export PATH='/Users/me/NexDB/bin/shims':\"$PATH\"\n"), "{on}");
         assert_eq!(with_profile_block(&on, Some(&profile_block(shims))), on, "no second copy");
         assert_eq!(with_profile_block(&on, None).trim_end(), original.trim_end());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_block_goes_to_profile_and_bashrc_and_an_existing_zshrc() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        std::fs::write(h.join(".bashrc"), "alias ll='ls -l'
+").unwrap();
+        let shims = Path::new("/home/me/NexDB/bin/shims");
+        put_first_in(h, shims, true).unwrap();
+        let line = "export PATH='/home/me/NexDB/bin/shims':\"$PATH\"";
+        assert!(std::fs::read_to_string(h.join(".profile")).unwrap().contains(line));
+        let bashrc = std::fs::read_to_string(h.join(".bashrc")).unwrap();
+        assert!(bashrc.starts_with("alias ll='ls -l'
+") && bashrc.contains(line), "{bashrc}");
+        assert!(!h.join(".zshrc").exists(), "no .zshrc made for a bash user");
+
+        std::fs::write(h.join(".zshrc"), "").unwrap();
+        put_first_in(h, shims, true).unwrap();
+        assert!(std::fs::read_to_string(h.join(".zshrc")).unwrap().contains(line));
+
+        put_first_in(h, shims, false).unwrap();
+        for f in [".profile", ".bashrc", ".zshrc"] {
+            assert!(!std::fs::read_to_string(h.join(f)).unwrap().contains("NexDB"), "{f}");
+        }
+        assert_eq!(std::fs::read_to_string(h.join(".bashrc")).unwrap().trim_end(), "alias ll='ls -l'");
     }
 
     #[cfg(not(windows))]
