@@ -214,6 +214,7 @@ async fn component(client: &reqwest::Client, id: &str, name: &str, eol: &str, to
             eol: cy["eol"].as_str().map(str::to_string),
             download,
             macos: None,
+            linux: None,
         });
     }
     Ok(CatalogComponent { id: id.into(), name: name.into(), lines })

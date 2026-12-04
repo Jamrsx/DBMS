@@ -76,6 +76,23 @@ pub struct Tool {
     /// Mac builds of the same version, one per chip. See docs/macos-port.md.
     #[serde(default)]
     pub macos: Option<MacDownloads>,
+    /// Linux build of the same version. See docs/superpowers/specs/2026-12-04-nexdb-linux-design.md.
+    #[serde(default)]
+    pub linux: Option<LinuxDownloads>,
+}
+
+/// Linux downloads: x86_64 only for now (built on Ubuntu 22.04, glibc 2.35 and newer).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinuxDownloads {
+    #[serde(default)]
+    pub x86_64: Option<Download>,
+}
+
+impl LinuxDownloads {
+    /// The download for this PC's chip (none on ARM Linux, which has no builds yet).
+    pub fn for_this_chip(&self) -> Option<Download> {
+        if cfg!(target_arch = "x86_64") { self.x86_64.clone() } else { None }
+    }
 }
 
 /// Mac downloads: Intel (`x64`) and Apple Silicon (`arm64`), same version on both.
@@ -170,6 +187,9 @@ pub struct CatalogLine {
     /// Mac builds of this line's latest version, one per chip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub macos: Option<MacDownloads>,
+    /// Linux build of this line's latest version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linux: Option<LinuxDownloads>,
 }
 
 impl Catalog {
@@ -252,22 +272,50 @@ pub fn bundled() -> Catalog {
     for_this_os(serde_json::from_str(BUNDLED).expect("bundled catalog.json is valid"))
 }
 
-/// On a Mac, every download becomes the Mac build for this chip, or none when there isn't one
-/// yet (the app then shows it as not available). Composer and phpMyAdmin are the same files on
-/// every OS. On Windows nothing changes.
-pub fn for_this_os(mut catalog: Catalog) -> Catalog {
-    if cfg!(windows) {
+/// Which OS's downloads a catalog is set up for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetOs {
+    Windows,
+    Mac,
+    Linux,
+}
+
+impl TargetOs {
+    pub fn this() -> TargetOs {
+        if cfg!(windows) {
+            TargetOs::Windows
+        } else if cfg!(target_os = "macos") {
+            TargetOs::Mac
+        } else {
+            TargetOs::Linux
+        }
+    }
+}
+
+/// On a Mac or Linux PC, every download becomes that OS's build for this chip, or none when
+/// there isn't one yet (the app then shows it as not available). Composer and phpMyAdmin are the
+/// same files on every OS. On Windows nothing changes.
+pub fn for_this_os(catalog: Catalog) -> Catalog {
+    for_os(catalog, TargetOs::this())
+}
+
+pub fn for_os(mut catalog: Catalog, os: TargetOs) -> Catalog {
+    let pick = |mac: &Option<MacDownloads>, linux: &Option<LinuxDownloads>| match os {
+        TargetOs::Mac => mac.as_ref().and_then(MacDownloads::for_this_chip),
+        _ => linux.as_ref().and_then(LinuxDownloads::for_this_chip),
+    };
+    if os == TargetOs::Windows {
         return catalog;
     }
     for c in &mut catalog.components {
         for l in &mut c.lines {
-            l.download = l.macos.as_ref().and_then(MacDownloads::for_this_chip);
+            l.download = pick(&l.macos, &l.linux);
         }
     }
     let t = &mut catalog.tools;
     for slot in [&mut t.git, &mut t.mailpit, &mut t.redis, &mut t.postgres, &mut t.python, &mut t.cloudflared, &mut t.mariadb, &mut t.mongodb, &mut t.memcached] {
         *slot = slot.take().and_then(|mut tool| {
-            tool.download = tool.macos.as_ref().and_then(MacDownloads::for_this_chip)?;
+            tool.download = pick(&tool.macos, &tool.linux)?;
             Some(tool)
         });
     }
@@ -452,6 +500,7 @@ mod tests {
             eol: None,
             security: false,
             macos: None,
+            linux: None,
             download: Some(Download {
                 url: format!("https://example.test/{latest}.zip"),
                 size: Some(1),
@@ -468,6 +517,43 @@ mod tests {
 
     fn day(date: &str) -> i64 {
         parse_date(date).unwrap()
+    }
+
+    /// The bundled catalog with a Linux build added to Apache's first line.
+    fn catalog_with_linux_apache() -> Catalog {
+        let mut v: serde_json::Value = serde_json::from_str(BUNDLED).unwrap();
+        let apache = v["components"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == "apache").unwrap();
+        apache["lines"][0]["linux"] = serde_json::json!({ "x86_64": {
+            "url": "https://x/apache-2.4.71-linux-x86_64.tar.xz", "size": 1,
+            "checksum": { "algo": "sha256", "value": "ab" } } });
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn apache_download(c: &Catalog) -> Option<String> {
+        let apache = c.components.iter().find(|c| c.id == "apache").unwrap();
+        apache.lines[0].download.as_ref().map(|d| d.url.clone())
+    }
+
+    #[test]
+    fn on_linux_lines_take_their_linux_build() {
+        let c = for_os(catalog_with_linux_apache(), TargetOs::Linux);
+        assert_eq!(apache_download(&c).as_deref(), Some("https://x/apache-2.4.71-linux-x86_64.tar.xz"));
+    }
+
+    #[test]
+    fn on_linux_lines_without_a_linux_build_have_no_download() {
+        let c = for_os(catalog_with_linux_apache(), TargetOs::Linux);
+        let php = c.components.iter().find(|c| c.id == "php").unwrap();
+        assert!(php.lines.iter().all(|l| l.download.is_none()));
+        assert!(c.tools.mariadb.is_none());
+    }
+
+    #[test]
+    fn on_mac_and_windows_the_linux_block_is_ignored() {
+        let mac = apache_download(&for_os(catalog_with_linux_apache(), TargetOs::Mac)).unwrap();
+        assert!(mac.contains("macos"), "{mac}");
+        let win = apache_download(&for_os(catalog_with_linux_apache(), TargetOs::Windows)).unwrap();
+        assert!(win.contains("apachelounge"), "{win}");
     }
 
     #[test]

@@ -366,6 +366,16 @@
               "value": "11d70a5011b7760508e98b3a2fe5db3f"
             },
             "file_version": null
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://cdn.mysql.com/Downloads/MySQL-26.10/mysql-26.10.0-linux-glibc2.28-x86_64-minimal.tar.xz",
+              "size": 87568840,
+              "checksum": {
+                "algo": "sha256",
+                "value": "292e196560614eb5966e5034aaa949dbd4dd69870d67f090186023e35d0e835d"
+              }
+            }
           }
         },
         {
@@ -404,6 +414,16 @@
                 "value": "73f4cd069e3fb442bc1f7cde9bab29abe5bb7243e02d41b7a96cd3f9a055b83a"
               }
             }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://cdn.mysql.com/Downloads/MySQL-9.7/mysql-9.7.4-linux-glibc2.28-x86_64-minimal.tar.xz",
+              "size": 83229976,
+              "checksum": {
+                "algo": "sha256",
+                "value": "1b022d85e2901e85d6f4df5482a03b036b5b2cf55ad786c9a788f805c6687665"
+              }
+            }
           }
         },
         {
@@ -424,6 +444,16 @@
               "value": "7b94489d5524dea9b27097068bea25a8"
             },
             "file_version": null
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://cdn.mysql.com/Downloads/MySQL-8.4/mysql-8.4.13-linux-glibc2.28-x86_64-minimal.tar.xz",
+              "size": 79753532,
+              "checksum": {
+                "algo": "sha256",
+                "value": "5dfbb764f731df40ef9e4f5d69aed32bdac8ba1af20bd96b7d40a942d83d4ed2"
+              }
+            }
           }
         }
       ]
@@ -469,6 +499,16 @@
                 "value": "19e7bf35be29a58a870a4f4419beecdb3cbfa6a3a295c0c4f0657071554bcc0b"
               }
             }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.xz",
+              "size": 34093052,
+              "checksum": {
+                "algo": "sha256",
+                "value": "5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864"
+              }
+            }
           }
         },
         {
@@ -508,6 +548,16 @@
                 "value": "8ccbbcd161ec6c650c3c86f97a568a6cf31f926d1f8c10d1898bf38a7387f329"
               }
             }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-linux-x64.tar.xz",
+              "size": 32064292,
+              "checksum": {
+                "algo": "sha256",
+                "value": "4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb"
+              }
+            }
           }
         },
         {
@@ -544,6 +594,16 @@
               "checksum": {
                 "algo": "sha256",
                 "value": "adc40fd1002e14ac3a6c42499d937dac65145576214b9db6462d837114ce0f3f"
+              }
+            }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz",
+              "size": 31062912,
+              "checksum": {
+                "algo": "sha256",
+                "value": "cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8"
               }
             }
           }
@@ -616,6 +676,16 @@
             "value": "31fa4d37e307434c9686247ae00218aec0cea1e712e668b89571303cbd66a057"
           }
         }
+      },
+      "linux": {
+        "x86_64": {
+          "url": "https://github.com/axllent/mailpit/releases/download/v1.34.0/mailpit-linux-amd64.tar.gz",
+          "size": 11235062,
+          "checksum": {
+            "algo": "sha256",
+            "value": "af236b42f171b1c74f0ac5ff444f44d36f2f2ecc0134f5a2f1d4e307e56a0d2c"
+          }
+        }
       }
     },
     "postgres": {
@@ -677,6 +747,16 @@
             "value": "42031ed5f0d38777335252c8c77d64708c8010dd67c128246bdec25000672666"
           }
         }
+      },
+      "linux": {
+        "x86_64": {
+          "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-unknown-linux-gnu-install_only.tar.gz",
+          "size": 76373285,
+          "checksum": {
+            "algo": "sha256",
+            "value": "3fe0d7c0538eb5d190c34582992d26230532551355cbd789fabc6591621cfc07"
+          }
+        }
       }
     },
     "cloudflared": {
@@ -707,6 +787,17 @@
             "algo": "sha256",
             "value": "02fe4bcf08f2c09699cff30658228a739a0c47fb75f3653d1b8772a27ade4462"
           }
+        }
+      },
+      "linux": {
+        "x86_64": {
+          "url": "https://github.com/cloudflare/cloudflared/releases/download/2026.11.1/cloudflared-linux-amd64",
+          "size": 40346301,
+          "checksum": {
+            "algo": "sha256",
+            "value": "97bb3b02d23a5980fc9c15a1a270e692da1923f103f920d5b16d4931d5ab55e7"
+          },
+          "file": "cloudflared"
         }
       }
     },
@@ -793,6 +884,16 @@
           }
         },
         "min_macos": "14.0"
+      },
+      "linux": {
+        "x86_64": {
+          "url": "https://fastdl.mongodb.org/linux/mongodb-linux-x86_64-ubuntu2204-9.0.8.tgz",
+          "size": 155676415,
+          "checksum": {
+            "algo": "sha256",
+            "value": "fdc5b3cb7b8fa653b6199854eef4a987bc0f0b7a8c5d7dd38d41e3200a39748c"
+          }
+        }
       }
     }
   }
