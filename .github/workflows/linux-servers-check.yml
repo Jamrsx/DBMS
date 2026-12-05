@@ -19,9 +19,9 @@ jobs:
     container: ubuntu:22.04
     timeout-minutes: 60
     steps:
-      # Only what a fresh Ubuntu Desktop also has: no build tools, no extra libraries.
+      # A fresh Ubuntu plus the libraries the .deb depends on (tauri.conf.json bundle.linux.deb).
       - name: Bare system
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 xz-utils git
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 xz-utils git libaio1 libnuma1 libatomic1 libcurl4
 
       - uses: actions/checkout@v4
 
