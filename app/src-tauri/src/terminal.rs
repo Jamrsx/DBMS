@@ -109,6 +109,30 @@ fn bash_rc_path(root: &Path) -> PathBuf {
     root.join("etc").join("bash").join("bashrc")
 }
 
+/// Linux and Mac, when NexDB has no Composer of its own (NexDB Free): a Composer the user
+/// installed (apt's runs /usr/bin/php) is run on NexDB's PHP inside NexDB's Terminal, so
+/// `composer create-project` sees the PHP version and extensions NexDB shows. A Composer that is
+/// not a PHP file (some other launcher) runs as it is.
+#[cfg_attr(windows, allow(dead_code))]
+const OWN_COMPOSER: &str = r#"#!/bin/sh
+# Made by NexDB for its Terminal: your own Composer, run on NexDB's PHP.
+self="$(readlink -f "$0")"
+for c in $(which -a composer 2>/dev/null); do
+  [ "$(readlink -f "$c")" = "$self" ] && continue
+  head -c 300 "$c" | grep -q php || exec "$c" "$@"
+  if [ -n "$NEXDB_PHP_EXE" ]; then exec "$NEXDB_PHP_EXE" -c "$NEXDB_PHP_INI" "$c" "$@"; fi
+  exec php "$c" "$@"
+done
+echo "Composer isn't installed. Install it with: sudo apt install composer" >&2
+exit 127
+"#;
+
+/// Folder for the `OWN_COMPOSER` wrapper, or None when NexDB's own Composer is installed.
+#[cfg_attr(windows, allow(dead_code))]
+fn own_composer_dir(root: &Path) -> Option<PathBuf> {
+    (!root.join("bin").join("composer").join("composer.phar").is_file()).then(|| root.join("etc").join("terminal-bin"))
+}
+
 /// The shell's arguments: macOS (and zsh anywhere) starts a login shell; Linux bash starts with
 /// NexDB's rc file. `script` runs one command and exits.
 #[cfg_attr(windows, allow(dead_code))]
@@ -225,6 +249,14 @@ fn shell_command(
         let www = PathBuf::from(&settings.www_dir);
         if let Some(node) = crate::nodever::project_of(&www, dir).and_then(|p| crate::nodever::dir_for(root, settings, &p)) {
             dirs.insert(0, node);
+        }
+    }
+    #[cfg(not(windows))]
+    if let Some(dir) = own_composer_dir(root) {
+        let wrapper = dir.join("composer");
+        if std::fs::create_dir_all(&dir).is_ok() && std::fs::write(&wrapper, OWN_COMPOSER).is_ok() {
+            let _ = crate::installer::make_runnable(&wrapper);
+            dirs.insert(0, dir);
         }
     }
     cmd.env("PATH", path_with(&dirs, &existing));
@@ -347,6 +379,25 @@ mod tests {
     use super::*;
 
     // Uses Windows paths (C:\..., .exe); macOS behaviour is covered by the Mac check run.
+
+    #[test]
+    fn own_composer_wrapper_only_without_nexdb_composer() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(own_composer_dir(root.path()), Some(root.path().join("etc").join("terminal-bin")));
+        std::fs::create_dir_all(root.path().join("bin").join("composer")).unwrap();
+        std::fs::write(root.path().join("bin").join("composer").join("composer.phar"), b"").unwrap();
+        assert_eq!(own_composer_dir(root.path()), None, "NexDB's own Composer already follows NexDB's PHP");
+    }
+
+    #[test]
+    fn own_composer_wrapper_runs_the_users_composer_on_nexdb_php() {
+        assert!(OWN_COMPOSER.starts_with("#!/bin/sh\n"));
+        assert!(OWN_COMPOSER.contains("which -a composer"), "finds the user's Composer");
+        assert!(OWN_COMPOSER.contains("continue"), "skips itself");
+        assert!(OWN_COMPOSER.contains("exec \"$NEXDB_PHP_EXE\" -c \"$NEXDB_PHP_INI\" \"$c\" \"$@\""));
+        assert!(OWN_COMPOSER.contains("exec php \"$c\" \"$@\""), "else the php first on PATH: NexDB's");
+        assert!(OWN_COMPOSER.contains("exit 127"));
+    }
 
     #[test]
     fn shell_args_per_os() {
