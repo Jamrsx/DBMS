@@ -31,8 +31,11 @@ const COMPONENTS: ComponentInfo[] = [
   { id: "nginx", description: "Alternative web server. Optional.", defaultOn: false },
 ];
 
-/** What NexDB Free setup doesn't install: people add these themselves. */
-const FREE_SKIPS = ["composer", "git"];
+/**
+ * What NexDB Free setup doesn't install: people add these themselves. Linux keeps Composer:
+ * Ubuntu's own (apt) runs the system PHP, not NexDB's, so Laravel projects fail with it.
+ */
+const FREE_SKIPS = isLinux ? ["git"] : ["composer", "git"];
 
 export function defaultSelections(choices: Choices, free = false): Selections {
   const byId = new Map(choices.components.map((c) => [c.id, c]));

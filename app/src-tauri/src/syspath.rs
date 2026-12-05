@@ -299,6 +299,30 @@ pub fn choose(root: &Path, settings: &Settings, dir: Option<&str>) -> Result<(),
     Ok(())
 }
 
+/// Linux setup: the PHP other terminals should get without asking, i.e. NexDB's default PHP,
+/// unless the user already made a choice (`already_chosen`).
+pub fn setup_choice(installs: &[PhpInstall], default: Option<&str>, already_chosen: bool) -> Option<String> {
+    if already_chosen {
+        return None;
+    }
+    installs.iter().find(|i| i.source == "NexDB" && Some(i.version.as_str()) == default).map(|i| i.dir.clone())
+}
+
+/// Linux: at the end of setup, `php` and `composer` in every terminal become NexDB's (the
+/// Ubuntu terminal included), so nothing needs setting up by hand. No password: it only adds
+/// a block to ~/.profile and ~/.bashrc. Check my setup can change or undo it.
+#[cfg(target_os = "linux")]
+pub fn nexdb_php_first_after_setup(root: &Path) -> Result<(), String> {
+    let Some(settings) = crate::settings::load(root) else { return Ok(()) };
+    let path = new_terminal_path();
+    let all = installs(root, &settings, &path.split(crate::platform::PATH_SEP).map(PathBuf::from).collect::<Vec<_>>());
+    let default = crate::phpver::default_version(&settings);
+    match setup_choice(&all, default.as_deref(), chosen_dir(root).is_some()) {
+        Some(dir) => choose(root, &settings, Some(&dir)),
+        None => Ok(()),
+    }
+}
+
 /// Other terminals go back to how the computer had them (for uninstalling).
 #[cfg_attr(windows, allow(dead_code))]
 pub fn choose_none(root: &Path) -> Result<(), String> {
@@ -454,6 +478,19 @@ mod tests {
             assert!(!std::fs::read_to_string(h.join(f)).unwrap().contains("NexDB"), "{f}");
         }
         assert_eq!(std::fs::read_to_string(h.join(".bashrc")).unwrap().trim_end(), "alias ll='ls -l'");
+    }
+
+    #[test]
+    fn linux_setup_picks_nexdbs_default_php_once() {
+        let install = |dir: &str, version: &str, source: &str| PhpInstall { dir: dir.into(), version: version.into(), source: source.into(), ini: None };
+        let all = vec![
+            install("/usr/bin", "8.5.4", "On PATH"),
+            install("/home/me/NexDB/bin/php/php-8.3.37", "8.3.37", "NexDB"),
+        ];
+        assert_eq!(setup_choice(&all, Some("8.3.37"), false).as_deref(), Some("/home/me/NexDB/bin/php/php-8.3.37"));
+        assert_eq!(setup_choice(&all, Some("8.3.37"), true), None, "a choice the user made stays");
+        assert_eq!(setup_choice(&all, Some("8.5.4"), false), None, "only NexDB's own PHP");
+        assert_eq!(setup_choice(&all, None, false), None);
     }
 
     #[cfg(not(windows))]

@@ -600,6 +600,11 @@ fn save_settings(l: &Layout, settings: &SavedSettings) -> Result<Option<String>,
     }
     let json = serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?;
     configure::write_file(&l.etc.join("devmanager.json"), &json)?;
+    #[cfg(target_os = "linux")]
+    if let Err(err) = crate::syspath::nexdb_php_first_after_setup(&l.root) {
+        // Setup still worked; only other terminals keep their own PHP.
+        return Ok(Some(format!("Saved. Other terminals keep their own PHP: {err}")));
+    }
     Ok(Some(format!("Saved to {}", l.etc.join("devmanager.json").display())))
 }
 
