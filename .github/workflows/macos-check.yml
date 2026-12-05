@@ -9,7 +9,7 @@ name: NexDB macOS check
 on:
   workflow_dispatch:
   push:
-    branches: [macos-port]
+    branches: [macos-port, linux-port]
     paths-ignore: ["docs/**", ".github/workflows/macos-app.yml"]
 
 permissions:
