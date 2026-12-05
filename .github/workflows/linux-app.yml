@@ -1,0 +1,87 @@
+# Builds the NexDB Linux app: a .deb (Ubuntu 22.04+, Mint 21+, Pop!_OS 22.04+, Debian 12) and an
+# AppImage, x86_64. Built on Ubuntu 22.04 so it runs on glibc 2.35 and newer.
+# Plan: docs/superpowers/plans/2026-12-04-nexdb-linux.md (Task 10). Test steps: docs/linux-test-checklist.md
+#
+# Starts by hand (Actions -> "NexDB Linux app" -> Run workflow), or on each push to linux-port.
+# Docs-only pushes don't start it.
+
+name: NexDB Linux app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [linux-port]
+    paths-ignore: ["docs/**", ".github/workflows/linux-check.yml", ".github/workflows/linux-servers-check.yml", ".github/workflows/macos-*.yml"]
+
+permissions:
+  contents: read
+
+# A newer push replaces a build still running for an older one.
+concurrency:
+  group: linux-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bundle:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux libraries Tauri builds against
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev libssl-dev patchelf file
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Rust
+        working-directory: .
+        run: rustup toolchain install stable --profile minimal
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Install npm packages
+        run: npm ci
+
+      - name: Build .deb and AppImage
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          extra=()
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            # No updater key in this repo's secrets: build without update files instead of failing.
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY not set; building without in-app update files"
+            extra=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+          fi
+          npm run tauri build -- --bundles deb,appimage "${extra[@]}"
+
+      - name: Check the package
+        run: |
+          deb=$(ls src-tauri/target/release/bundle/deb/*.deb)
+          dpkg-deb --info "$deb" | grep -E "Package|Version|Architecture|Depends"
+          # Cargo's name for the program; the .deb installs it as NexDB (mainBinaryName).
+          bin=src-tauri/target/release/devmanager
+          need=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -1)
+          echo "needs glibc $need"
+          [ "$(printf '%s\n2.35\n' "$need" | sort -V | tail -1)" = "2.35" ] || { echo "::error::app needs glibc $need, floor is 2.35"; exit 1; }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexdb-linux
+          if-no-files-found: error
+          path: |
+            app/src-tauri/target/release/bundle/deb/*.deb
+            app/src-tauri/target/release/bundle/appimage/*.AppImage
+            app/src-tauri/target/release/bundle/appimage/*.AppImage.sig
