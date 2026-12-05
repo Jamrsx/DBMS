@@ -62,6 +62,16 @@
                 "value": "db7dc21f7fbf6a779f51b40dae04e2d80cfd43353b7e1f3b907f49b4cdf6e8ad"
               }
             }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://github.com/Jamrsx/nexdb-servers/releases/download/linux-servers-20261205-0130/apache-2.4.71-linux-x86_64.tar.xz",
+              "size": 5799748,
+              "checksum": {
+                "algo": "sha256",
+                "value": "47387750376ad2719f57bfcca335a9c12534d7905bcc5e303f7134d6b228968d"
+              }
+            }
           }
         }
       ]
@@ -106,6 +116,16 @@
                 "value": "c798b8c89dba4bf6979fa04893d6c017fa2c1cf01968a0e4194048a6c4aa9dee"
               }
             }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://github.com/Jamrsx/nexdb-servers/releases/download/linux-servers-20261205-0130/nginx-1.31.9-linux-x86_64.tar.xz",
+              "size": 2685628,
+              "checksum": {
+                "algo": "sha256",
+                "value": "1697b4870cbe10942d5e42a711a454c46967c0490b1fc5849e6e39dea582d442"
+              }
+            }
           }
         },
         {
@@ -142,6 +162,16 @@
               "checksum": {
                 "algo": "sha256",
                 "value": "ff862a1292862112aebfde5de8a406a90113b658858eff5f571b672102b8aaa3"
+              }
+            }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://github.com/Jamrsx/nexdb-servers/releases/download/linux-servers-20261205-0130/nginx-1.30.7-linux-x86_64.tar.xz",
+              "size": 2668856,
+              "checksum": {
+                "algo": "sha256",
+                "value": "d412adb13d7deded87194f71c05ba67efa7d226342d6119ef3e7b999cae39e2f"
               }
             }
           }
@@ -226,6 +256,16 @@
                 "value": "d7f5ef0a9dc639f256b75c9601b5d3a991380cd413d0e0a8e1de359cfbbb1cb6"
               }
             }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://github.com/Jamrsx/nexdb-servers/releases/download/linux-servers-20261205-0130/php-8.5.13-linux-x86_64.tar.xz",
+              "size": 55283728,
+              "checksum": {
+                "algo": "sha256",
+                "value": "45b85d3ad08cf79882b6e0924346a5a038f09e3b1b7ab645c87a3ed8f38ae0bd"
+              }
+            }
           }
         },
         {
@@ -262,6 +302,16 @@
               "checksum": {
                 "algo": "sha256",
                 "value": "a65c6243b0f95daeac54314fab9235ca50b34cb198839b018f9391eda6f2e341"
+              }
+            }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://github.com/Jamrsx/nexdb-servers/releases/download/linux-servers-20261205-0130/php-8.4.28-linux-x86_64.tar.xz",
+              "size": 54152900,
+              "checksum": {
+                "algo": "sha256",
+                "value": "239f20c5875fc8c541c048a83837423293e72a7fd0bc92c00101c39cf0c4ebae"
               }
             }
           }
@@ -302,6 +352,16 @@
                 "value": "6a3e6a4e50ce2fadb3b7a59eacfea3f17d7c071984baeb9b6820f0f0bc7f2dec"
               }
             }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://github.com/Jamrsx/nexdb-servers/releases/download/linux-servers-20261205-0130/php-8.3.37-linux-x86_64.tar.xz",
+              "size": 52024316,
+              "checksum": {
+                "algo": "sha256",
+                "value": "8c5ab630a061fe8a96a46d3d460eefdc71e1a82ce2161a85c8bc8b93df39ae4a"
+              }
+            }
           }
         },
         {
@@ -338,6 +398,16 @@
               "checksum": {
                 "algo": "sha256",
                 "value": "8611f09efa7262e39742bb98c52e40b5ab7d89612e9b639021aa9ae9ca8a22c9"
+              }
+            }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://github.com/Jamrsx/nexdb-servers/releases/download/linux-servers-20261205-0130/php-8.2.36-linux-x86_64.tar.xz",
+              "size": 51758500,
+              "checksum": {
+                "algo": "sha256",
+                "value": "d7716edf292f01d20d8c9ca1682793f35e17453891b5d318659db101654baaa7"
               }
             }
           }
@@ -716,6 +786,16 @@
             "value": "ad90a4e1ff3b2b3b7fefb8e57a6b6a804245b18a6e8baf4e8d272c1a3acd1d9a"
           }
         }
+      },
+      "linux": {
+        "x86_64": {
+          "url": "https://github.com/Jamrsx/nexdb-servers/releases/download/linux-servers-20261205-0130/postgres-18.7-linux-x86_64.tar.xz",
+          "size": 9864320,
+          "checksum": {
+            "algo": "sha256",
+            "value": "773e1ef65bcb05ae7e301a3206baf98629da2ef81a20d193fbb0871ab0ea970f"
+          }
+        }
       }
     },
     "python": {
@@ -827,6 +907,16 @@
           "checksum": {
             "algo": "sha256",
             "value": "ef8d96e59a49a2c2399d4ab071d90695338315f52c1cee14d65a4d31b1960070"
+          }
+        }
+      },
+      "linux": {
+        "x86_64": {
+          "url": "https://github.com/Jamrsx/nexdb-servers/releases/download/linux-servers-20261205-0130/redis-8.10.3-linux-x86_64.tar.xz",
+          "size": 11703964,
+          "checksum": {
+            "algo": "sha256",
+            "value": "38d9aaa6fb778fce3e54ef1827e5922296a71d4bc1eb613969d8fdce180947ac"
           }
         }
       }
