@@ -26,6 +26,8 @@ pub const FREE_COMMANDS: &[&str] = &[
     "uninstall_app",
     "linux_low_ports",
     "linux_allow_low_ports",
+    "tray_shown",
+    "quit_nexdb",
     // License
     "license_status",
     "license_activate",

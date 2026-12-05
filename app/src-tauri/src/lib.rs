@@ -579,7 +579,9 @@ pub fn run() {
                 }
             });
             // The Windows startup entry launches hidden in the tray; a normal launch shows the window.
-            if !std::env::args().any(|a| a == tray::TRAY_ARG) {
+            // With no tray icon to reopen it from, a login start shows the window too.
+            let tray_arg = std::env::args().any(|a| a == tray::TRAY_ARG);
+            if !tray::start_hidden(tray_arg, tray::TRAY_SHOWN.load(std::sync::atomic::Ordering::Relaxed)) {
                 tray::show_window(app.handle());
             }
             autobackup::spawn(app.handle().clone());
@@ -702,6 +704,8 @@ pub fn run() {
             uninstall_info,
             uninstall_app,
             linux_low_ports,
+            tray_shown,
+            quit_nexdb,
             linux_allow_low_ports,
             mac_app_place,
             mac_move_to_applications,
@@ -2456,6 +2460,18 @@ async fn uninstall_info(app: tauri::AppHandle) -> Result<UninstallInfo, String> 
 }
 
 /// Linux: whether NexDB's servers may use ports 80 and 443 (always true elsewhere).
+/// Whether NexDB's tray icon can be seen. Without it the window offers its own Quit.
+#[tauri::command]
+fn tray_shown() -> bool {
+    tray::TRAY_SHOWN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Quit, the same as the tray menu's Quit, for desktops with no tray area.
+#[tauri::command]
+fn quit_nexdb(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
 #[tauri::command]
 fn linux_low_ports() -> bool {
     linuxadmin::low_ports_allowed()

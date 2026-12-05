@@ -216,6 +216,12 @@ mod startup {
 /// becomes unreachable.
 pub static TRAY_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// Whether a start at login (`--tray`) stays hidden. Only when the tray icon can be seen:
+/// otherwise the window shows, so NexDB is never running out of reach.
+pub fn start_hidden(tray_arg: bool, tray_shown: bool) -> bool {
+    tray_arg && tray_shown
+}
+
 /// Linux: whether a tray icon is likely visible on this desktop (`XDG_CURRENT_DESKTOP`).
 /// Ubuntu ("ubuntu:GNOME") and Pop!_OS ship the AppIndicator extension; plain GNOME doesn't.
 pub fn tray_likely_visible(desktop: &str, created: bool) -> bool {
@@ -345,6 +351,14 @@ pub fn autostart_set(on: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn login_start_stays_hidden_only_when_the_tray_can_be_seen() {
+        assert!(start_hidden(true, true));
+        // No tray area: hidden would leave NexDB running with no way to reach it.
+        assert!(!start_hidden(true, false));
+        assert!(!start_hidden(false, true));
+    }
 
     #[test]
     fn tray_is_trusted_except_on_plain_gnome() {
