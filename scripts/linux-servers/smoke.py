@@ -5,7 +5,7 @@ ubuntu:22.04 container by .github/workflows/linux-servers-check.yml):
   1. downloads it and checks its sha256 against the catalog
   2. unpacks it (or keeps it, for single programs such as cloudflared)
   3. runs the main program's version command and checks the catalog's version is in the output
-  4. on failure, lists the libraries the program can't find (ldd "not found")
+  4. fails on a non-zero exit, a loader error, or any library ldd can't find ("not found")
 
 Each failure becomes a GitHub error note. Exit code 1 when anything failed.
 """
@@ -71,6 +71,20 @@ def missing_libs(program):
     return [l.strip() for l in out.splitlines() if "not found" in l]
 
 
+def verdict(code, said, version, folder, missing):
+    """Why the program failed its check, or None. The unpack folder's name holds the version, so
+    it is cut out of the text first: a loader error naming that folder must not pass."""
+    if missing:
+        return "missing libraries: " + ", ".join(missing)
+    if "error while loading shared libraries" in said:
+        return f"can't load: {said[:200]!r}"
+    if code != 0:
+        return f"exit code {code}: {said[:200]!r}"
+    if version not in said.replace(str(folder), ""):
+        return f"version {version} not in the output: {said[:200]!r}"
+    return None
+
+
 def check(cid, version, dl, work):
     folder = work / f"{cid}-{version}"
     folder.mkdir()
@@ -91,13 +105,10 @@ def check(cid, version, dl, work):
     program.chmod(0o755)
     try:
         run = subprocess.run([str(program), *PROGRAMS[cid][1]], capture_output=True, text=True, timeout=60)
-        said = (run.stdout + run.stderr).strip()
+        code, said = run.returncode, (run.stdout + run.stderr).strip()
     except OSError as e:
-        said = f"couldn't start: {e}"
-    if version not in said:
-        libs = missing_libs(program)
-        return f"version check failed: {said[:200]!r}" + (f"; missing libraries: {', '.join(libs)}" if libs else "")
-    return None
+        code, said = -1, f"couldn't start: {e}"
+    return verdict(code, said, version, folder, missing_libs(program))
 
 
 def main():
