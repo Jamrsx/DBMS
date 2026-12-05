@@ -84,5 +84,6 @@ jobs:
           if-no-files-found: error
           path: |
             app/src-tauri/target/release/bundle/deb/*.deb
+            app/src-tauri/target/release/bundle/deb/*.deb.sig
             app/src-tauri/target/release/bundle/appimage/*.AppImage
             app/src-tauri/target/release/bundle/appimage/*.AppImage.sig
