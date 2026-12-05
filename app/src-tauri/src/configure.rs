@@ -39,7 +39,7 @@ pub fn render_php_ini_with(template: &str, ext_dir: &Path, extensions: &[&str], 
     for line in template.lines() {
         let trimmed = line.trim_start_matches(';').trim();
         let key = trimmed.split('=').next().unwrap_or("").trim();
-        if key == "extension_dir" && !ext_dir_set && trimmed.contains("\"ext\"") {
+        if key == "extension_dir" && !ext_dir_set && trimmed.contains("\"ext\"") && cfg!(windows) {
             out.push(format!("extension_dir = \"{}\"", conf_path(ext_dir)));
             ext_dir_set = true;
         } else if key == "extension" {
@@ -64,7 +64,8 @@ pub fn render_php_ini_with(template: &str, ext_dir: &Path, extensions: &[&str], 
 
     // Anything the template didn't have (or no template at all).
     let mut extra = vec![String::new(), "; Added by DevManager".to_string()];
-    if !ext_dir_set {
+    // Linux and Mac: no ext folder (extensions are built in), so no extension_dir at all.
+    if !ext_dir_set && cfg!(windows) {
         extra.push(format!("extension_dir = \"{}\"", conf_path(ext_dir)));
     }
     for ext in extensions.iter().filter(|e| !enabled.contains(e)) {
@@ -497,6 +498,19 @@ memory_limit = 128M
         let ini = render_php_ini("", Path::new(r"C:\php\ext"), &["curl"]);
         assert!(ini.contains("extension_dir = \"C:/php/ext\""));
         assert!(ini.contains("extension=curl"));
+        assert!(ini.contains("post_max_size = 64M"));
+    }
+
+    /// Linux and Mac: NexDB's PHP has no ext folder. An extension_dir line would also send any other
+    /// PHP reading this file (through PHPRC in NexDB's terminal, e.g. Ubuntu's own php for apt's
+    /// composer) to a missing folder, and that PHP would lose its own extensions.
+    #[cfg(not(windows))]
+    #[test]
+    fn unix_php_ini_sets_no_extension_dir() {
+        let template = ";extension_dir = \"./\"\n; On windows:\n;extension_dir = \"ext\"\n";
+        let ini = render_php_ini(template, Path::new("/home/me/NexDB/bin/php/php-8.3.37/ext"), &["curl"]);
+        assert!(!ini.contains("NexDB/bin/php"), "{ini}");
+        assert!(ini.lines().all(|l| !l.starts_with("extension_dir")), "{ini}");
         assert!(ini.contains("post_max_size = 64M"));
     }
 
