@@ -306,6 +306,9 @@ pub fn setup_mysql(
     }
     let mysqld = base_dir.join("bin").join(crate::platform::exe("mysqld.exe"));
     let defaults = format!("--defaults-file={}", ini.display());
+    // Also here, not only at unpack: a MySQL unpacked by an older NexDB gets the link on "Try again".
+    #[cfg(target_os = "linux")]
+    crate::linuxadmin::provide_libaio(base_dir);
 
     let init = run_quiet(&mysqld, &[&defaults, "--initialize-insecure", "--console"], Duration::from_secs(300))
         .map_err(|err| format!("Couldn't start MySQL to create the data folder: {err}"))?;

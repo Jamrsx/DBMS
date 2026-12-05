@@ -940,6 +940,8 @@ fn extract_tar(archive: &Path, target: &Path, subdir: Option<&str>) -> io::Resul
     fs::rename(&root, target)?;
     let _ = fs::remove_dir_all(&staging);
     crate::platform::unix::allow_downloaded(target);
+    #[cfg(target_os = "linux")]
+    crate::linuxadmin::provide_libaio(target);
     link_top_level_programs(target)?;
     Ok(())
 }

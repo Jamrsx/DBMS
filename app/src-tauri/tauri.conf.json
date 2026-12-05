@@ -49,6 +49,8 @@
           "libayatana-appindicator3-1",
           "libssl3 | libssl3t64",
           "libdbus-1-3",
+          "libaio1t64 | libaio1",
+          "libnuma1",
           "libnss3-tools",
           "pkexec | policykit-1",
           "xdg-utils",

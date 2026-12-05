@@ -111,9 +111,65 @@ pub fn trust_ca(ca_pem: &Path) -> Result<String, String> {
     Ok("Trusted for .test and localhost sites".into())
 }
 
+/// Folders where Ubuntu and Debian keep 64-bit libraries.
+pub const SYSTEM_LIB_DIRS: [&str; 3] = ["/usr/lib/x86_64-linux-gnu", "/lib/x86_64-linux-gnu", "/usr/lib64"];
+
+/// MySQL looks for `libaio.so.1`; Ubuntu 24.04 and newer ship it as `libaio.so.1t64`. For an
+/// unpacked MySQL folder (one with `bin/mysqld`) on such a system: (the t64 file, the link to make
+/// in MySQL's own `lib/private`, which mysqld searches through its RPATH). None when no link is needed.
+pub fn libaio_link(dir: &Path, lib_dirs: &[PathBuf]) -> Option<(PathBuf, PathBuf)> {
+    if !dir.join("bin").join("mysqld").exists() || lib_dirs.iter().any(|d| d.join("libaio.so.1").exists()) {
+        return None;
+    }
+    let from = lib_dirs.iter().map(|d| d.join("libaio.so.1t64")).find(|p| p.exists())?;
+    Some((from, dir.join("lib").join("private").join("libaio.so.1")))
+}
+
+/// Makes the `libaio.so.1` link inside a freshly unpacked MySQL folder when the system needs it.
+/// No password needed: the link lives in NexDB's own folder.
+#[cfg(target_os = "linux")]
+pub fn provide_libaio(dir: &Path) {
+    let dirs: Vec<PathBuf> = SYSTEM_LIB_DIRS.iter().map(PathBuf::from).collect();
+    if let Some((from, to)) = libaio_link(dir, &dirs) {
+        if let Some(parent) = to.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::remove_file(&to);
+        let _ = std::os::unix::fs::symlink(from, to);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn mysql_folder() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("bin")).unwrap();
+        std::fs::write(dir.path().join("bin/mysqld"), b"").unwrap();
+        dir
+    }
+
+    #[test]
+    fn mysql_gets_libaio_from_the_t64_file_when_the_old_name_is_missing() {
+        let mysql = mysql_folder();
+        let sys = tempfile::tempdir().unwrap();
+        std::fs::write(sys.path().join("libaio.so.1t64"), b"").unwrap();
+        let (from, to) = libaio_link(mysql.path(), &[sys.path().to_path_buf()]).unwrap();
+        assert_eq!(from, sys.path().join("libaio.so.1t64"));
+        assert_eq!(to, mysql.path().join("lib/private/libaio.so.1"));
+    }
+
+    #[test]
+    fn no_libaio_link_when_the_system_has_the_old_name_or_it_is_not_mysql() {
+        let mysql = mysql_folder();
+        let sys = tempfile::tempdir().unwrap();
+        std::fs::write(sys.path().join("libaio.so.1t64"), b"").unwrap();
+        std::fs::write(sys.path().join("libaio.so.1"), b"").unwrap();
+        assert_eq!(libaio_link(mysql.path(), &[sys.path().to_path_buf()]), None);
+        let apache = tempfile::tempdir().unwrap();
+        assert_eq!(libaio_link(apache.path(), &[sys.path().to_path_buf()]), None);
+    }
 
     #[test]
     fn sysctl_file_opens_port_80_and_up() {
