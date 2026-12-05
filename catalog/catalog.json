@@ -218,6 +218,16 @@
                 "value": "a58ab93f5d800fe1be4084d3eece7a4e4b82d800936364275372922d9c1b6e49"
               }
             }
+          },
+          "linux": {
+            "x86_64": {
+              "url": "https://github.com/Jamrsx/nexdb-servers/releases/download/linux-servers-20261205-0203/php-8.6.0-linux-x86_64.tar.xz",
+              "size": 55540136,
+              "checksum": {
+                "algo": "sha256",
+                "value": "b074eb7c8350f7ce350a5890a07100edd51d072560012d5036d0de4b4b5ff88c"
+              }
+            }
           }
         },
         {

@@ -542,7 +542,13 @@ mod tests {
 
     #[test]
     fn on_linux_lines_without_a_linux_build_have_no_download() {
-        let c = for_os(catalog_with_linux_apache(), TargetOs::Linux);
+        // PHP without any Linux block, whatever the bundled catalog ships.
+        let mut v: serde_json::Value = serde_json::from_str(BUNDLED).unwrap();
+        let php = v["components"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == "php").unwrap();
+        for line in php["lines"].as_array_mut().unwrap() {
+            line.as_object_mut().unwrap().remove("linux");
+        }
+        let c = for_os(serde_json::from_value(v).unwrap(), TargetOs::Linux);
         let php = c.components.iter().find(|c| c.id == "php").unwrap();
         assert!(php.lines.iter().all(|l| l.download.is_none()));
         assert!(c.tools.mariadb.is_none());
