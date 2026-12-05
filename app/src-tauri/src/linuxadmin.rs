@@ -139,9 +139,43 @@ pub fn provide_libaio(dir: &Path) {
     }
 }
 
+/// The loader's "error while loading shared libraries: libaio.so.1: ..." as a plain message
+/// with the command that fixes it (the AppImage has no package to pull these in). `None` when
+/// the text isn't a missing-library error.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub fn missing_library_message(program: &str, text: &str) -> Option<String> {
+    let after = text.split("error while loading shared libraries: ").nth(1)?;
+    let lib = after.split(':').next()?.trim();
+    if lib.is_empty() {
+        return None;
+    }
+    Some(if lib.starts_with("libaio") || lib.starts_with("libnuma") {
+        format!(
+            "{program} needs a system library this PC doesn't have yet ({lib}). Open a terminal, run              sudo apt install libaio1t64 libnuma1 (on Ubuntu 22.04: sudo apt install libaio1 libnuma1),              then click Try again."
+        )
+    } else {
+        format!("{program} needs a system library this PC doesn't have yet ({lib}). Install it with your package manager, then click Try again.")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_system_library_becomes_an_apt_command() {
+        let raw = "/home/u/NexDB/bin/mysql/mysql-8.4.9/bin/mysqld: error while loading shared libraries: libaio.so.1: cannot open shared object file: No such file or directory";
+        let m = missing_library_message("MySQL", raw).unwrap();
+        assert!(m.contains("libaio.so.1"), "{m}");
+        assert!(m.contains("sudo apt install libaio1t64 libnuma1"), "{m}");
+        assert!(!m.contains("/home/u/NexDB"), "no raw loader text: {m}");
+        let numa = missing_library_message("MySQL", "mysqld: error while loading shared libraries: libnuma.so.1: cannot open shared object file").unwrap();
+        assert!(numa.contains("sudo apt install libaio1t64 libnuma1"), "{numa}");
+        // Any other library: named, with no made-up package.
+        let other = missing_library_message("MySQL", "mysqld: error while loading shared libraries: libfoo.so.3: cannot open shared object file").unwrap();
+        assert!(other.contains("libfoo.so.3") && !other.contains("apt install"), "{other}");
+        assert!(missing_library_message("MySQL", "[ERROR] Can't create data directory").is_none());
+    }
 
     fn mysql_folder() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();

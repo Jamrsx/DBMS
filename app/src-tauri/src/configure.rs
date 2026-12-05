@@ -314,6 +314,9 @@ pub fn setup_mysql(
     let init = run_quiet(&mysqld, &[&defaults, "--initialize-insecure", "--console"], Duration::from_secs(300))
         .map_err(|err| format!("Couldn't start MySQL to create the data folder: {err}"))?;
     if !init.success {
+        if let Some(plain) = crate::linuxadmin::missing_library_message("MySQL", &init.text) {
+            return Err(plain);
+        }
         return Err(format!("MySQL couldn't create the data folder: {}", last_lines(&init.text, 6)));
     }
 
