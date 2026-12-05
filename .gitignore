@@ -24,3 +24,4 @@ app/.impeccable/review/
 app/src-tauri/icons/android/
 app/src-tauri/icons/ios/
 release/
+.superpowers/
