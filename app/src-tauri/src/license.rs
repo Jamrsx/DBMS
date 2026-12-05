@@ -290,6 +290,11 @@ pub(crate) mod dpapi {
         };
         (ok != 0).then(|| take(out))
     }
+
+    /// Windows has no keyring to be locked.
+    pub fn is_locked(_data: &[u8]) -> bool {
+        false
+    }
 }
 
 /// macOS: the license file is encrypted with a random key kept in the user's login Keychain,
@@ -330,10 +335,39 @@ pub(crate) mod dpapi {
         keyring::Entry::new(SERVICE, ACCOUNT).ok()
     }
 
+    /// The keyring's answer. Anything but a clean "no entry" (locked, no service, a garbled key)
+    /// is a failure, so a key that may still be there is never written over.
+    #[cfg(target_os = "linux")]
+    fn key_read() -> crate::license::keyplan::KeyRead {
+        use crate::license::keyplan::KeyRead;
+        let Some(entry) = entry() else { return KeyRead::Failed };
+        match entry.get_password() {
+            Ok(text) => match unhex(text.trim()) {
+                Some(key) if key.len() == 32 => KeyRead::Found(key),
+                _ => KeyRead::Failed,
+            },
+            Err(keyring::Error::NoEntry) => KeyRead::NoEntry,
+            Err(_) => KeyRead::Failed,
+        }
+    }
+
     #[cfg(target_os = "linux")]
     fn read_key() -> Option<Vec<u8>> {
-        let key = unhex(entry()?.get_password().ok()?.trim())?;
-        (key.len() == 32).then_some(key)
+        match key_read() {
+            crate::license::keyplan::KeyRead::Found(key) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// A keyring license that can't be opened right now because the keyring is locked or failing.
+    pub fn is_locked(data: &[u8]) -> bool {
+        #[cfg(target_os = "linux")]
+        return crate::license::keyplan::is_locked(data, key_read);
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = data;
+            false
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -421,17 +455,30 @@ pub(crate) mod dpapi {
     pub fn protect(data: &[u8]) -> Result<Vec<u8>, String> {
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
-        let key = match read_key() {
-            Some(k) => Ok(k),
-            None => new_key(),
-        };
         #[cfg(target_os = "linux")]
-        if key.is_err() {
-            // No keyring on this desktop (or it's locked): the machine-id key instead.
+        {
+            use crate::license::keyplan::{key_use, KeyUse};
+            let key = match key_use(key_read()) {
+                KeyUse::Use(k) => Some(k),
+                KeyUse::Create => new_key().ok(),
+                KeyUse::Fallback => None,
+            };
+            if let Some(key) = key {
+                return Ok(seal(&key, &nonce, data));
+            }
+            // No keyring on this desktop, or it's locked: the machine-id key instead. The keyring
+            // is left as it is, so a key still in it opens the license once it is unlocked.
             let id = crate::platform::unix::machine_id().ok_or("Couldn't read this PC's machine id.")?;
-            return Ok(seal_as(FALLBACK_MAGIC, &fallback_key(&id), &nonce, data));
+            Ok(seal_as(FALLBACK_MAGIC, &fallback_key(&id), &nonce, data))
         }
-        Ok(seal(&key?, &nonce, data))
+        #[cfg(not(target_os = "linux"))]
+        {
+            let key = match read_key() {
+                Some(k) => k,
+                None => new_key()?,
+            };
+            Ok(seal(&key, &nonce, data))
+        }
     }
 
     pub fn unprotect(data: &[u8]) -> Option<Vec<u8>> {
@@ -482,6 +529,62 @@ mod keychain_file_tests {
     }
 }
 
+/// What to do with the keyring's answer. Only a keyring that has no entry gets a new key: a
+/// locked or broken one may still hold the key the saved license was sealed with.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) mod keyplan {
+    pub enum KeyRead {
+        Found(Vec<u8>),
+        NoEntry,
+        Failed,
+    }
+
+    #[derive(Debug, PartialEq)]
+    pub enum KeyUse {
+        Use(Vec<u8>),
+        Create,
+        Fallback,
+    }
+
+    pub fn key_use(read: KeyRead) -> KeyUse {
+        match read {
+            KeyRead::Found(key) => KeyUse::Use(key),
+            KeyRead::NoEntry => KeyUse::Create,
+            KeyRead::Failed => KeyUse::Fallback,
+        }
+    }
+
+    /// A keyring-sealed license (NXK1) that can't be opened because the keyring failed, so it is
+    /// unreadable for now, not gone.
+    pub fn is_locked(data: &[u8], read: impl FnOnce() -> KeyRead) -> bool {
+        data.starts_with(b"NXK1") && matches!(read(), KeyRead::Failed)
+    }
+}
+
+#[cfg(test)]
+mod keyplan_tests {
+    #[test]
+    fn only_a_missing_keyring_entry_gets_a_new_key() {
+        use super::keyplan::{key_use, KeyRead, KeyUse};
+        assert_eq!(key_use(KeyRead::Found(vec![1; 32])), KeyUse::Use(vec![1; 32]));
+        assert_eq!(key_use(KeyRead::NoEntry), KeyUse::Create);
+        // A locked or broken keyring is never written over: the saved key may still be there.
+        assert_eq!(key_use(KeyRead::Failed), KeyUse::Fallback);
+    }
+
+    #[test]
+    fn a_keyring_file_is_locked_only_when_the_keyring_failed() {
+        use super::keyplan::{is_locked, KeyRead};
+        let nxk = b"NXK1-sealed".to_vec();
+        assert!(is_locked(&nxk, || KeyRead::Failed));
+        assert!(!is_locked(&nxk, || KeyRead::NoEntry), "no key at all: the license is gone");
+        assert!(!is_locked(&nxk, || KeyRead::Found(vec![7; 32])));
+        let nxf = b"NXF1-sealed".to_vec();
+        assert!(!is_locked(&nxf, || KeyRead::Failed), "fallback files don't use the keyring");
+    }
+
+}
+
 /// One reader or writer of the license file at a time, so a read never lands mid-save and an
 /// older copy can't overwrite a key that was just activated.
 static FILE_LOCK: Mutex<()> = Mutex::new(());
@@ -502,9 +605,12 @@ fn read_saved(path: &std::path::Path) -> Saved {
     match std::fs::read(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Saved::Missing,
         Err(_) => Saved::Unreadable,
-        Ok(raw) => dpapi::unprotect(&raw)
-            .and_then(|plain| serde_json::from_slice(&plain).ok())
-            .map_or(Saved::Missing, Saved::Found),
+        Ok(raw) => match dpapi::unprotect(&raw).and_then(|plain| serde_json::from_slice(&plain).ok()) {
+            Some(stored) => Saved::Found(stored),
+            // Sealed with a keyring key while the keyring is locked: still a license, just not now.
+            None if dpapi::is_locked(&raw) => Saved::Unreadable,
+            None => Saved::Missing,
+        },
     }
 }
 
