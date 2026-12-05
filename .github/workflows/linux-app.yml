@@ -71,8 +71,9 @@ jobs:
         run: |
           deb=$(ls src-tauri/target/release/bundle/deb/*.deb)
           dpkg-deb --info "$deb" | grep -E "Package|Version|Architecture|Depends"
-          # Cargo's name for the program; the .deb installs it as NexDB (mainBinaryName).
-          bin=src-tauri/target/release/devmanager
+          # The program as Tauri names it (mainBinaryName). A missing file fails the check.
+          bin=src-tauri/target/release/NexDB
+          [ -f "$bin" ] || { echo "::error::$bin not found"; ls src-tauri/target/release; exit 1; }
           need=$(objdump -T "$bin" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -Vu | tail -1)
           echo "needs glibc $need"
           [ "$(printf '%s\n2.35\n' "$need" | sort -V | tail -1)" = "2.35" ] || { echo "::error::app needs glibc $need, floor is 2.35"; exit 1; }

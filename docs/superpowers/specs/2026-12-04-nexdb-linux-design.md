@@ -134,7 +134,7 @@ Mac) sides. Add a Linux side. Linux replacements for what Mac does today:
 | Glass look | macOS vibrancy (`glass.rs`) | no system blur; Glass look falls back to the solid theme, option hidden or labelled |
 | System scan | MAMP, Homebrew, … | XAMPP/LAMPP in `/opt/lampp`, apt-installed apache2/mysql/postgresql services, Docker |
 | Wording | `macWording.ts` | Linux wording ("Files", "Terminal", no ⌘), Ctrl shortcuts as Windows |
-| Uninstall | in-app, NexDB.app to Trash | in-app button removes NexDB's own changes (hosts lines, sysctl file, certificate, shell blocks, autostart, settings, optionally `~/NexDB`); then tells the user to remove the app (`sudo apt remove nexdb` for .deb, delete the file for AppImage) |
+| Uninstall | in-app, NexDB.app to Trash | in-app button removes NexDB's own changes (hosts lines, sysctl file, certificate, shell blocks, autostart, settings, optionally `~/NexDB`); then tells the user to remove the app (`sudo apt remove nex-db` for .deb, delete the file for AppImage) |
 | Server lifetime | process group + PID sweep | same as Mac (POSIX) |
 
 ### Catalog

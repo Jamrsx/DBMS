@@ -41,7 +41,7 @@ Write down anything that looks wrong, with a screenshot (Print Screen key).
 
 ## Clean up
 
-1. `sudo apt remove nexdb`
+1. `sudo apt remove nex-db`
 2. `rm -rf ~/NexDB ~/.local/share/com.jamrsx.nexdb ~/.local/share/DevManager ~/.config/com.jamrsx.nexdb`
 3. If port 80 was opened: `sudo rm /etc/sysctl.d/60-nexdb-ports.conf`
 4. If project addresses were added: `sudo nano /etc/hosts`, delete the lines from `# NexDB begin`
