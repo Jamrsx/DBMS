@@ -534,6 +534,8 @@ mod tests {
         apache.lines[0].download.as_ref().map(|d| d.url.clone())
     }
 
+    // Linux builds are x86_64 only: on an ARM runner (the Apple Silicon check) there is none.
+    #[cfg(target_arch = "x86_64")]
     #[test]
     fn on_linux_lines_take_their_linux_build() {
         let c = for_os(catalog_with_linux_apache(), TargetOs::Linux);
