@@ -171,6 +171,13 @@ mod tests {
     }
 
     #[test]
+    fn probe_store_commands_are_paid() {
+        for c in ["probe_history_list", "probe_history_clear", "probe_collections_get", "probe_collections_save", "probe_envs_get", "probe_envs_save", "probe_secret_set", "probe_secret_delete", "probe_routes"] {
+            assert!(!allowed(false, c), "{c}");
+        }
+    }
+
+    #[test]
     fn free_denies_paid_and_unknown_commands() {
         for c in ["db_query", "project_create", "version_install", "share_public_start", "nexhost_list", "a_command_added_next_year"] {
             assert!(!allowed(false, c), "{c}");

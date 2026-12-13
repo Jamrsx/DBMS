@@ -1,5 +1,6 @@
 mod admin;
 mod apiprobe;
+mod probestore;
 mod linuxadmin;
 mod autobackup;
 mod backup;
@@ -808,6 +809,14 @@ pub fn run() {
             api_send_full,
             api_cancel,
             api_save_body,
+            probe_history_list,
+            probe_history_clear,
+            probe_collections_get,
+            probe_collections_save,
+            probe_envs_get,
+            probe_envs_save,
+            probe_secret_set,
+            probe_secret_delete,
             nexhost_window,
             terminal_write,
             terminal_resize,
@@ -3047,18 +3056,83 @@ async fn api_send(runs: tauri::State<'_, apiprobe::ProbeRuns>, run_id: u32, req:
 /// records the request in history.
 #[tauri::command]
 async fn api_send_full(
+    stack: tauri::State<'_, Stack>,
     runs: tauri::State<'_, apiprobe::ProbeRuns>,
     run_id: u32,
     req: apiprobe::ProbeRequest,
     env: Option<String>,
     auth: apiprobe::Auth,
 ) -> Result<apiprobe::ProbeResponse, String> {
-    let _ = &env;
-    let vars = std::collections::HashMap::new();
+    let store = probestore::Store::default_store();
+    let projects = stack
+        .get()
+        .map(|(_, settings, _)| {
+            let port = settings.web().map_or(80, |w| w.1);
+            projects::list(std::path::Path::new(&settings.www_dir), port)
+        })
+        .unwrap_or_default();
+    let vars = env
+        .as_deref()
+        .map(|id| store.env_vars(id, |p| projects.iter().find(|x| x.name == p).map(|x| x.url.clone())))
+        .unwrap_or_default();
     let resolved = apiprobe::resolve(&req, &vars)?;
-    let header = apiprobe::auth_header(&auth, None);
+    let secret = match &auth {
+        apiprobe::Auth::None => None,
+        apiprobe::Auth::Bearer { secret_id } | apiprobe::Auth::Basic { secret_id, .. } => {
+            Some(store.secret(secret_id).ok_or("The saved token or password for this request is gone. Enter it again on the Auth tab.")?)
+        }
+    };
+    let header = apiprobe::auth_header(&auth, secret.as_deref());
     let ca = apiprobe::nexdb_ca();
-    runs.run(run_id, apiprobe::send(&resolved, header, ca.as_deref())).await
+    let out = runs.run(run_id, apiprobe::send(&resolved, header, ca.as_deref())).await;
+    let _ = store.push_history(probestore::HistoryItem {
+        at: time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339).unwrap_or_default(),
+        request: req,
+        status: out.as_ref().ok().map(|r| r.status),
+        elapsed_ms: out.as_ref().ok().map(|r| r.elapsed_ms),
+    });
+    out
+}
+
+#[tauri::command]
+fn probe_history_list() -> Vec<probestore::HistoryItem> {
+    probestore::Store::default_store().history()
+}
+
+#[tauri::command]
+fn probe_history_clear() -> Result<(), String> {
+    probestore::Store::default_store().clear_history()
+}
+
+#[tauri::command]
+fn probe_collections_get() -> Vec<probestore::Collection> {
+    probestore::Store::default_store().collections()
+}
+
+#[tauri::command]
+fn probe_collections_save(list: Vec<probestore::Collection>) -> Result<(), String> {
+    probestore::Store::default_store().save_collections(&list)
+}
+
+#[tauri::command]
+fn probe_envs_get() -> Vec<probestore::Environment> {
+    probestore::Store::default_store().envs()
+}
+
+#[tauri::command]
+fn probe_envs_save(list: Vec<probestore::Environment>) -> Result<(), String> {
+    probestore::Store::default_store().save_envs(&list)
+}
+
+/// Saves a token or password sealed; it is never sent back to the window.
+#[tauri::command]
+fn probe_secret_set(id: String, value: String) -> Result<(), String> {
+    probestore::Store::default_store().set_secret(&id, &value)
+}
+
+#[tauri::command]
+fn probe_secret_delete(id: String) {
+    probestore::Store::default_store().delete_secret(&id)
 }
 
 /// NexProbe: stops a request that is still running.
