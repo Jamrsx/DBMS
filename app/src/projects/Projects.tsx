@@ -13,6 +13,7 @@ import {
   Settings2,
   ShieldCheck,
   SquareTerminal,
+  Send,
   Trash2,
 } from "lucide-react";
 import {
@@ -31,6 +32,7 @@ import {
   type ProjectsInfo,
 } from "../lib/projects";
 import { openTerminalWindow } from "../lib/terminal";
+import { openProbeWindow } from "../lib/probe";
 import { realDesktopApp } from "../lib/scan";
 import { isPractice } from "../lib/practice";
 import { Nex } from "../components/Nex";
@@ -429,6 +431,11 @@ export function Projects({
                           label: "Open a terminal here",
                           icon: <SquareTerminal size={14} aria-hidden="true" />,
                           onSelect: () => void act(openTerminalWindow(p.name)),
+                        },
+                        {
+                          label: "Test its API",
+                          icon: <Send size={14} aria-hidden="true" />,
+                          onSelect: () => void act(openProbeWindow(p.name)),
                         },
                         {
                           label: "Show the folder",

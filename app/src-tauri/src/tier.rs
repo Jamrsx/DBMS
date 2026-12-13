@@ -68,6 +68,7 @@ pub const FREE_COMMANDS: &[&str] = &[
     "api_send",
     "api_cancel",
     "api_save_body",
+    "probe_window",
     "terminal_write",
     "terminal_resize",
     "terminal_close",
@@ -164,7 +165,7 @@ mod tests {
 
     #[test]
     fn probe_basic_is_free_and_full_is_paid() {
-        for c in ["api_send", "api_cancel", "api_save_body"] {
+        for c in ["api_send", "api_cancel", "api_save_body", "probe_window"] {
             assert!(allowed(false, c), "{c}");
         }
         assert!(!allowed(false, "api_send_full"));

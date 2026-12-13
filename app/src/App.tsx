@@ -12,6 +12,7 @@ import { realDesktopApp } from "./lib/scan";
 import { showGuide } from "./components/Tour";
 import { Diagram } from "./database/Diagram";
 import { TerminalPage } from "./terminal/TerminalPage";
+import { ProbePage } from "./probe/ProbePage";
 import { MacMoveDialog } from "./components/MacMoveDialog";
 import { markPreviewInstalled, setupInfo, type FoundInstall } from "./lib/services";
 
@@ -20,6 +21,8 @@ type View = "loading" | "setup" | "dashboard";
 /** Opens the app when an install exists, otherwise the setup wizard. */
 /** Set on a terminal window opened from the Terminal page. */
 const terminalWindow = new URLSearchParams(location.search).get("view") === "terminal";
+/** Set on a NexProbe (API tester) window. */
+const probeWindow = new URLSearchParams(location.search).get("view") === "probe";
 /** Set on the NexHost hosting panel window. */
 const nexhostWindow = new URLSearchParams(location.search).get("view") === "nexhost";
 /** Set on a relationship diagram window opened from the Database page. */
@@ -35,6 +38,9 @@ export default function App() {
         <TerminalPage active standalone />
       </div>
     );
+  }
+  if (probeWindow) {
+    return <ProbePage project={new URLSearchParams(location.search).get("project")} />;
   }
   if (nexhostWindow) {
     return <NexHostPanel />;

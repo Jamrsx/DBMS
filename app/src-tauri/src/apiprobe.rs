@@ -418,6 +418,24 @@ pub fn route_list(mut cmd: std::process::Command) -> RouteList {
     }
 }
 
+/// A project name safe to put in the window's address, or None.
+pub fn window_project(project: Option<String>) -> Option<String> {
+    project.filter(|p| !p.is_empty() && !p.starts_with('.') && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)))
+}
+
+/// The NexProbe window's title.
+pub fn probe_title(project: Option<&str>) -> String {
+    match project {
+        Some(p) => format!("{p} · NexProbe"),
+        None => "NexProbe".into(),
+    }
+}
+
+/// Whether `path` is a response NexProbe kept in the temp folder (the only files it may copy).
+pub fn is_probe_temp(path: &std::path::Path, temp: &std::path::Path) -> bool {
+    path.parent() == Some(temp) && path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("nexprobe-"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -527,5 +545,21 @@ mod tests {
     fn garbled_route_output_says_so() {
         let err = parse_routes("Warning: something\n not json").unwrap_err();
         assert!(err.contains("route list"), "{err}");
+    }
+
+    #[test]
+    fn probe_window_title_names_the_project() {
+        assert_eq!(probe_title(Some("hms")), "hms · NexProbe");
+        assert_eq!(probe_title(None), "NexProbe");
+        assert_eq!(window_project(Some("../evil".into())), None);
+        assert_eq!(window_project(Some("my-shop".into())).as_deref(), Some("my-shop"));
+    }
+
+    #[test]
+    fn only_nexprobe_temp_files_can_be_saved() {
+        let temp = std::env::temp_dir();
+        assert!(is_probe_temp(&temp.join("nexprobe-1-2.bin"), &temp));
+        assert!(!is_probe_temp(&temp.join("other.bin"), &temp));
+        assert!(!is_probe_temp(std::path::Path::new("/etc/nexprobe-1.bin"), &temp));
     }
 }

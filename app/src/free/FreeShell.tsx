@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CircleHelp, Database, Folder, Globe, LogIn, Play, Settings as SettingsIcon, Sparkles, Square, SquareTerminal } from "lucide-react";
+import { CircleHelp, Database, Folder, Globe, LogIn, Play, Settings as SettingsIcon, Sparkles, Send, Square, SquareTerminal } from "lucide-react";
 import { Tour, showGuide } from "../components/Tour";
 import { UpdateNotice } from "../components/UpdateNotice";
 import { getAppSettings, type AppSettings } from "../lib/appsettings";
@@ -13,6 +13,7 @@ import { openWwwFolder } from "../lib/projects";
 import { realDesktopApp } from "../lib/scan";
 import { listServices, startServices, stopServices, type ServiceStatus } from "../lib/services";
 import { openTerminalWindow } from "../lib/terminal";
+import { openProbeWindow } from "../lib/probe";
 import { startUpdateChecks } from "../lib/updates";
 import { moveServiceToPort } from "../lib/ports";
 import { PortFix } from "../components/PortFix";
@@ -358,6 +359,14 @@ export function FreeShell({ license, onLicense, onActive, holdTour = false }: {
             icon={<SquareTerminal size={16} aria-hidden="true" />}
             label="Terminal"
             onClick={() => void run("Opening a terminal…", "NexDB couldn't open a terminal.", async () => void (await openTerminalWindow()))}
+          />
+          <ActionButton
+            tour="free-nexprobe"
+            disabled={!!busy}
+            title="Send requests to your API and see what comes back"
+            icon={<Send size={16} aria-hidden="true" />}
+            label="Test an API"
+            onClick={() => void run("Opening NexProbe…", "NexDB couldn't open NexProbe.", async () => void (await openProbeWindow()))}
           />
           <ActionButton
             tour="free-folder"

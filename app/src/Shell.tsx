@@ -13,9 +13,11 @@ import {
   Settings,
   Search,
   SquareTerminal,
+  Send,
   Stethoscope,
   CircleHelp,
 } from "lucide-react";
+import { openProbeWindow } from "./lib/probe";
 import { CommandPalette } from "./components/CommandPalette";
 import { BrandMark } from "./components/BrandMark";
 import { ThemeToggle } from "./components/ThemeToggle";
@@ -316,6 +318,17 @@ export function Shell({ holdTour = false }: { holdTour?: boolean }) {
               )}
             </button>
           ))}
+          <button
+            type="button"
+            className="nav-item"
+            data-page="nexprobe"
+            data-tour="nexprobe"
+            title={collapsed ? "NexProbe: test APIs" : "Test APIs (opens a window)"}
+            onClick={() => void openProbeWindow()}
+          >
+            <Send size={16} strokeWidth={2} aria-hidden="true" />
+            <span className="nav-label">NexProbe</span>
+          </button>
           <span className="nav-section">Hosting</span>
           <button
             type="button"
