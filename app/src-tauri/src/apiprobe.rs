@@ -32,7 +32,7 @@ fn yes() -> bool {
 
 /// What goes in the request's body.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Body {
     #[default]
     None,
@@ -43,7 +43,7 @@ pub enum Body {
 
 /// Auth helpers (paid). Secrets are kept sealed and referred to by id.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Auth {
     #[default]
     None,
@@ -561,5 +561,15 @@ mod tests {
         assert!(is_probe_temp(&temp.join("nexprobe-1-2.bin"), &temp));
         assert!(!is_probe_temp(&temp.join("other.bin"), &temp));
         assert!(!is_probe_temp(std::path::Path::new("/etc/nexprobe-1.bin"), &temp));
+    }
+
+    #[test]
+    fn window_json_uses_camel_case_fields() {
+        let a: Auth = serde_json::from_str(r#"{"kind":"basic","user":"u","secretId":"s1"}"#).unwrap();
+        assert_eq!(a, Auth::Basic { user: "u".into(), secret_id: "s1".into() });
+        let b: Body = serde_json::from_str(r#"{"kind":"raw","text":"x","contentType":"text/plain"}"#).unwrap();
+        assert_eq!(b, Body::Raw { text: "x".into(), content_type: "text/plain".into() });
+        let r: ProbeRequest = serde_json::from_str(r#"{"method":"GET","url":"u","ignoreCert":true}"#).unwrap();
+        assert!(r.ignore_cert && r.follow_redirects);
     }
 }
