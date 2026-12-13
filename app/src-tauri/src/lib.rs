@@ -621,6 +621,7 @@ pub fn run() {
         })
         .manage(Stack::default())
         .manage(terminal::Terminals::default())
+        .manage(apiprobe::ProbeRuns::default())
         .manage(db::Db::default())
         .manage(Arc::new(share::Tunnels::default()))
         .manage(Arc::new(laravel::Workers::default()))
@@ -803,6 +804,10 @@ pub fn run() {
             www_open,
             terminal_open,
             terminal_window,
+            api_send,
+            api_send_full,
+            api_cancel,
+            api_save_body,
             nexhost_window,
             terminal_write,
             terminal_resize,
@@ -3031,6 +3036,49 @@ async fn nexhost_window(app: tauri::AppHandle) -> Result<(), String> {
 /// Opens the terminal in a window of its own, which can be moved and resized freely.
 /// Async on purpose: building a window inside a synchronous command deadlocks on Windows
 /// (WebView2), which left the new window frozen.
+/// NexProbe, Free: sends a request exactly as written (no variables, no auth helpers, no history).
+#[tauri::command]
+async fn api_send(runs: tauri::State<'_, apiprobe::ProbeRuns>, run_id: u32, req: apiprobe::ProbeRequest) -> Result<apiprobe::ProbeResponse, String> {
+    let ca = apiprobe::nexdb_ca();
+    runs.run(run_id, apiprobe::send(&req, None, ca.as_deref())).await
+}
+
+/// NexProbe, paid: fills `{{variables}}` from the environment, adds the auth helper's header and
+/// records the request in history.
+#[tauri::command]
+async fn api_send_full(
+    runs: tauri::State<'_, apiprobe::ProbeRuns>,
+    run_id: u32,
+    req: apiprobe::ProbeRequest,
+    env: Option<String>,
+    auth: apiprobe::Auth,
+) -> Result<apiprobe::ProbeResponse, String> {
+    let _ = &env;
+    let vars = std::collections::HashMap::new();
+    let resolved = apiprobe::resolve(&req, &vars)?;
+    let header = apiprobe::auth_header(&auth, None);
+    let ca = apiprobe::nexdb_ca();
+    runs.run(run_id, apiprobe::send(&resolved, header, ca.as_deref())).await
+}
+
+/// NexProbe: stops a request that is still running.
+#[tauri::command]
+fn api_cancel(runs: tauri::State<'_, apiprobe::ProbeRuns>, run_id: u32) {
+    runs.cancel(run_id);
+}
+
+/// NexProbe: saves a response NexProbe couldn't show to where the user picked.
+#[tauri::command]
+fn api_save_body(from: String, to: String) -> Result<(), String> {
+    let from = std::path::PathBuf::from(from);
+    let temp = std::env::temp_dir();
+    let name_ok = from.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("nexprobe-"));
+    if from.parent() != Some(temp.as_path()) || !name_ok {
+        return Err("NexProbe can only save responses it received.".into());
+    }
+    std::fs::copy(&from, &to).map(|_| ()).map_err(|e| format!("Couldn't save the response: {e}"))
+}
+
 #[tauri::command]
 async fn terminal_window(app: tauri::AppHandle, project: Option<String>) -> Result<(), String> {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);

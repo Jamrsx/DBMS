@@ -64,6 +64,10 @@ pub const FREE_COMMANDS: &[&str] = &[
     // Terminal and folder
     "terminal_open",
     "terminal_window",
+    // NexProbe basic sender
+    "api_send",
+    "api_cancel",
+    "api_save_body",
     "terminal_write",
     "terminal_resize",
     "terminal_close",
@@ -157,6 +161,14 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn probe_basic_is_free_and_full_is_paid() {
+        for c in ["api_send", "api_cancel", "api_save_body"] {
+            assert!(allowed(false, c), "{c}");
+        }
+        assert!(!allowed(false, "api_send_full"));
+    }
 
     #[test]
     fn free_denies_paid_and_unknown_commands() {
