@@ -817,6 +817,7 @@ pub fn run() {
             probe_envs_save,
             probe_secret_set,
             probe_secret_delete,
+            probe_routes,
             nexhost_window,
             terminal_write,
             terminal_resize,
@@ -3122,6 +3123,26 @@ fn probe_envs_get() -> Vec<probestore::Environment> {
 #[tauri::command]
 fn probe_envs_save(list: Vec<probestore::Environment>) -> Result<(), String> {
     probestore::Store::default_store().save_envs(&list)
+}
+
+/// NexProbe, paid: a Laravel project's routes, API routes first.
+#[tauri::command]
+async fn probe_routes(stack: tauri::State<'_, Stack>, project: String) -> Result<apiprobe::RouteList, String> {
+    let (root, settings, _) = stack.get()?;
+    blocking(move || {
+        let port = settings.web().map_or(80, |w| w.1);
+        let p = projects::list(std::path::Path::new(&settings.www_dir), port)
+            .into_iter()
+            .find(|p| p.name == project)
+            .ok_or("That project isn't in the projects folder any more.")?;
+        let dir = std::path::PathBuf::from(&p.path);
+        if !dir.join("artisan").is_file() {
+            return Err("This isn't a Laravel project, so it has no route list.".to_string());
+        }
+        let cmd = laravel::artisan_command(&root, &settings, &project, &dir, &["route:list", "--json"])?;
+        Ok(apiprobe::route_list(cmd))
+    })
+    .await
 }
 
 /// Saves a token or password sealed; it is never sent back to the window.

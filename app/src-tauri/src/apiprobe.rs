@@ -313,6 +313,111 @@ pub fn nexdb_ca() -> Option<Vec<u8>> {
     std::fs::read(ca.cert_path).ok()
 }
 
+/// A Laravel route, for the route list.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Route {
+    pub methods: Vec<String>,
+    pub uri: String,
+    pub name: Option<String>,
+    pub is_api: bool,
+}
+
+/// The route list, or why it couldn't be read (with artisan's own output behind "Show details").
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RouteList {
+    pub routes: Vec<Route>,
+    pub error: Option<String>,
+    pub details: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawRoute {
+    method: String,
+    uri: String,
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// Reads `php artisan route:list --json`: HEAD dropped, API routes first, then by address.
+pub fn parse_routes(json: &str) -> Result<Vec<Route>, String> {
+    // Warnings PHP prints before the JSON are skipped.
+    let start = json.find('[').ok_or("Laravel's route list came back in a form NexProbe can't read.")?;
+    let raw: Vec<RawRoute> =
+        serde_json::from_str(&json[start..]).map_err(|_| "Laravel's route list came back in a form NexProbe can't read.".to_string())?;
+    let mut routes: Vec<Route> = raw
+        .into_iter()
+        .map(|r| {
+            let uri = r.uri;
+            Route {
+                methods: r.method.split('|').filter(|m| *m != "HEAD" && !m.is_empty()).map(str::to_string).collect(),
+                is_api: uri.trim_start_matches('/').starts_with("api/") || uri == "api",
+                uri,
+                name: r.name,
+            }
+        })
+        .filter(|r| !r.methods.is_empty())
+        .collect();
+    routes.sort_by(|a, b| b.is_api.cmp(&a.is_api).then_with(|| a.uri.cmp(&b.uri)));
+    Ok(routes)
+}
+
+/// Runs the route list for a Laravel project, stopping after 30 seconds.
+pub fn route_list(mut cmd: std::process::Command) -> RouteList {
+    use std::io::Read;
+    cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return RouteList { error: Some(format!("Couldn't run PHP: {e}")), ..Default::default() },
+    };
+    let mut out = child.stdout.take().expect("piped");
+    let mut err = child.stderr.take().expect("piped");
+    let out_t = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = out.read_to_string(&mut s);
+        s
+    });
+    let err_t = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = err.read_to_string(&mut s);
+        s
+    });
+    let started = std::time::Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) if started.elapsed() < std::time::Duration::from_secs(30) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let stdout = out_t.join().unwrap_or_default();
+    let stderr = err_t.join().unwrap_or_default();
+    let details = format!("{stdout}{stderr}").trim().to_string();
+    let Some(status) = status else {
+        return RouteList { error: Some("Laravel took longer than 30 seconds to list its routes, so NexProbe stopped it.".into()), details: Some(details), ..Default::default() };
+    };
+    if status.success() {
+        if let Ok(routes) = parse_routes(&stdout) {
+            return RouteList { routes, ..Default::default() };
+        }
+    }
+    let first = details.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("").to_string();
+    RouteList {
+        error: Some(if first.is_empty() {
+            "Laravel couldn't list its routes.".to_string()
+        } else {
+            format!("Laravel couldn't list its routes: {first}")
+        }),
+        details: Some(details),
+        ..Default::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,5 +510,22 @@ mod tests {
         let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
         let err = send(&plain(format!("http://127.0.0.1:{port}/")), None, None).await.unwrap_err();
         assert!(err.contains("running"), "{err}");
+    }
+
+    #[test]
+    fn routes_api_first_without_head() {
+        let json = r#"[{"domain":null,"method":"GET|HEAD","uri":"/","name":null,"action":"Closure","middleware":["web"]},
+                       {"domain":null,"method":"POST","uri":"api/login","name":"login","action":"x","middleware":["api"]}]"#;
+        let routes = parse_routes(json).unwrap();
+        assert_eq!(routes.len(), 2);
+        assert_eq!((routes[0].methods.clone(), routes[0].uri.as_str(), routes[0].is_api), (vec!["POST".to_string()], "api/login", true));
+        assert_eq!((routes[1].methods.clone(), routes[1].uri.as_str()), (vec!["GET".to_string()], "/"));
+        assert_eq!(routes[0].name.as_deref(), Some("login"));
+    }
+
+    #[test]
+    fn garbled_route_output_says_so() {
+        let err = parse_routes("Warning: something\n not json").unwrap_err();
+        assert!(err.contains("route list"), "{err}");
     }
 }

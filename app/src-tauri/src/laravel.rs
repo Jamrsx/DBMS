@@ -24,7 +24,7 @@ pub fn php_for(root: &Path, settings: &Settings, project: &str) -> Option<(PathB
 
 /// `php artisan …` for a project, with NexDB's tools on PATH, so artisan's own calls (composer,
 /// node) find them too.
-fn artisan_command(root: &Path, settings: &Settings, project: &str, dir: &Path, args: &[&str]) -> Result<Command, String> {
+pub(crate) fn artisan_command(root: &Path, settings: &Settings, project: &str, dir: &Path, args: &[&str]) -> Result<Command, String> {
     let (php, ini) = php_for(root, settings, project).ok_or("PHP isn't installed. Install it on the Versions page.")?;
     let existing = std::env::var("PATH").unwrap_or_default();
     let path = crate::terminal::path_with(&crate::terminal::tool_dirs(root, settings), &existing);
