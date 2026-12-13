@@ -1,4 +1,5 @@
 mod admin;
+mod apiprobe;
 mod linuxadmin;
 mod autobackup;
 mod backup;
