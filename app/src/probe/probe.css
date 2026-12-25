@@ -229,6 +229,19 @@
   margin: 0;
 }
 
+.probe-loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: 13px;
+  margin: 0;
+}
+
+.probe-loading .spinner {
+  flex: none;
+}
+
 .probe-warn {
   color: var(--warn);
   font-size: 12px;

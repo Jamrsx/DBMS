@@ -327,6 +327,7 @@ export function Shell({ holdTour = false }: { holdTour?: boolean }) {
               )}
             </button>
           ))}
+          <span className="nav-section">API testing</span>
           <button
             type="button"
             className="nav-item"

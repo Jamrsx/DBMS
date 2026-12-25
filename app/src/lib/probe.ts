@@ -131,8 +131,11 @@ export const envsSave = async (base: Environment[], list: Environment[]) => {
 };
 export const secretSet = (id: string, value: string) => invoke("probe_secret_set", { id, value });
 export const secretDelete = (id: string) => invoke("probe_secret_delete", { id });
-export const routesGet = async (project: string): Promise<RouteList> =>
-  inDesktopApp ? invoke<RouteList>("probe_routes", { project }) : { routes: SAMPLE_ROUTES, error: null, details: null };
+export const routesGet = async (project: string): Promise<RouteList> => {
+  if (inDesktopApp) return invoke<RouteList>("probe_routes", { project });
+  await pause(600);
+  return { routes: SAMPLE_ROUTES, error: null, details: null };
+};
 
 /* Sample data for practice mode and the browser preview: nothing is sent or saved. */
 

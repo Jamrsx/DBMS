@@ -313,7 +313,7 @@ export function ProbePage({ project }: { project: string | null }) {
 
         <section className="probe-resp" data-tour="probe-resp" aria-live="polite">
           {running !== null ? (
-            <p className="probe-hint">Waiting for the answer…</p>
+            <Loading text="Waiting for the answer…" />
           ) : error ? (
             <p className="probe-error" role="alert">
               {error}
@@ -326,6 +326,15 @@ export function ProbePage({ project }: { project: string | null }) {
         </section>
       </main>
     </div>
+  );
+}
+
+function Loading({ text }: { text: string }) {
+  return (
+    <p className="probe-loading" role="status">
+      <span className="spinner" aria-hidden="true" />
+      {text}
+    </p>
   );
 }
 
@@ -861,7 +870,7 @@ function RoutesPanel({ project, onPick }: { project: string | null; onPick: (met
     }
   }, [project, load]);
   if (!project) return <p className="probe-hint">Pick an environment linked to a Laravel project to see its routes.</p>;
-  if (loading) return <p className="probe-hint">Asking Laravel for {project}'s routes…</p>;
+  if (loading) return <Loading text={`Asking Laravel for ${project}'s routes…`} />;
   if (!list) return null;
   if (list.error)
     return (
