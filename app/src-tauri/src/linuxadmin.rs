@@ -165,19 +165,17 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-/// The one administrator script the Linux uninstaller runs: the hosts file without NexDB's
-/// addresses (prepared at `hosts_tmp`), ports 80/443 back to Linux's default, NexDB's
-/// certificate out of the system store, and last the package itself when it came from the .deb.
+/// The one administrator script the Linux uninstaller runs. The .deb package goes first: if apt
+/// can't remove it (an update is running, say), the script stops there and NexDB still works.
+/// Then the hosts file without NexDB's addresses (prepared at `hosts_tmp`), ports 80/443 back to
+/// Linux's default, and NexDB's certificate out of the system store.
 pub fn root_cleanup_script(hosts_tmp: &str, hosts_path: &str, deb: bool) -> String {
-    let mut s = format!(
-        "cp {} {}\nrm -f {SYSCTL_FILE}\nsysctl -w net.ipv4.ip_unprivileged_port_start=1024 >/dev/null 2>&1 || true\nrm -f {SYSTEM_CA_FILE}\nupdate-ca-certificates --fresh >/dev/null 2>&1 || true\n",
+    let package = if deb { "apt-get -o DPkg::Lock::Timeout=60 remove -y nex-db || exit $?\n" } else { "" };
+    format!(
+        "{package}cp {} {}\nrm -f {SYSCTL_FILE}\nsysctl -w net.ipv4.ip_unprivileged_port_start=1024 >/dev/null 2>&1 || true\nrm -f {SYSTEM_CA_FILE}\nupdate-ca-certificates --fresh >/dev/null 2>&1 || true\n",
         quote(hosts_tmp),
         quote(hosts_path)
-    );
-    if deb {
-        s.push_str("apt-get remove -y nex-db\n");
-    }
-    s
+    )
 }
 
 /// Whether the uninstaller goes on to remove NexDB's own files: only when the administrator
@@ -186,13 +184,13 @@ pub fn user_cleanup_follows(root_part: &Result<(), String>) -> bool {
     root_part.is_ok()
 }
 
-/// What to say when the administrator part didn't finish. Only a cancelled prompt means
-/// nothing changed; a failure (a busy apt, say) can come after the first steps.
+/// What to say when the administrator part didn't finish: a cancelled prompt, or a package apt
+/// couldn't remove (an update is running, say).
 pub fn uninstall_stopped(error: &str) -> String {
     if error == crate::platform::pkexec_error(126, "") {
         return "Uninstall cancelled. Nothing was removed.".into();
     }
-    format!("NexDB couldn't finish uninstalling. {error} Your projects, databases and settings are still here. Close other programs that install software, then try again.")
+    format!("NexDB couldn't be removed, so it is still installed. {error} Your projects and databases are untouched. Close other programs that install or update software, then try again.")
 }
 
 /// The AppImage file this NexDB runs from. A NexDB started from another AppImage (a terminal,
@@ -225,10 +223,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn root_script_removes_the_package_last() {
+    fn root_script_removes_the_package_first_and_stops_if_it_fails() {
+        // A busy apt must leave the .test addresses, ports and certificate as they were.
         let s = root_cleanup_script("/tmp/nexdb-hosts", "/etc/hosts", true);
-        let last = s.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap();
-        assert_eq!(last, "apt-get remove -y nex-db");
+        let first = s.lines().next().unwrap();
+        assert!(first.starts_with("apt-get ") && first.contains("remove -y nex-db") && first.ends_with("|| exit $?"), "{first}");
+        assert!(first.contains("DPkg::Lock::Timeout="), "{first}");
+        assert!(s.find("apt-get").unwrap() < s.find("cp ").unwrap());
         assert!(!root_cleanup_script("/tmp/nexdb-hosts", "/etc/hosts", false).contains("apt-get"));
     }
 
@@ -254,12 +255,12 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_admin_part_never_claims_nothing_changed() {
+    fn a_failed_admin_part_is_not_called_a_cancel() {
         let cancelled = uninstall_stopped(&crate::platform::pkexec_error(126, ""));
         assert_eq!(cancelled, "Uninstall cancelled. Nothing was removed.");
         let failed = uninstall_stopped(&crate::platform::pkexec_error(100, "E: Could not get lock"));
-        assert!(failed.contains("Could not get lock") && !failed.contains("Nothing was removed"), "{failed}");
-        assert!(failed.contains("projects") && failed.contains("again"), "{failed}");
+        assert!(failed.contains("Could not get lock") && !failed.contains("cancelled"), "{failed}");
+        assert!(failed.contains("still installed") && failed.contains("again"), "{failed}");
     }
 
     #[test]

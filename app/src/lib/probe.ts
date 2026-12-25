@@ -41,6 +41,8 @@ export interface ProbeResponse {
 export interface HistoryItem {
   at: string;
   request: ProbeRequest;
+  auth: Auth;
+  env: string | null;
   status: number | null;
   elapsedMs: number | null;
 }
@@ -105,7 +107,7 @@ export const openProbeWindow = async (project?: string): Promise<unknown> => {
 export const sendBasic = (runId: number, req: ProbeRequest) =>
   inDesktopApp ? invoke<ProbeResponse>("api_send", { runId, req }) : sampleSend(req);
 export const sendFull = (runId: number, req: ProbeRequest, env: string | null, auth: Auth) =>
-  inDesktopApp ? invoke<ProbeResponse>("api_send_full", { runId, req, env, auth }) : sampleSend(req);
+  inDesktopApp ? invoke<ProbeResponse>("api_send_full", { runId, req, env, auth }) : sampleSend(req, env, auth);
 export const cancelSend = (runId: number) => invoke("api_cancel", { runId });
 /** Copies a too-big answer to Downloads; returns where. */
 export const saveBody = (from: string) => invoke<string>("api_save_body", { from });
@@ -117,14 +119,15 @@ export const historyClear = async () => {
 };
 export const collectionsGet = async () =>
   inDesktopApp ? invoke<Collection[]>("probe_collections_get") : sample.collections;
-export const collectionsSave = async (list: Collection[]) => {
-  if (inDesktopApp) return invoke("probe_collections_save", { list });
-  sample.collections = list;
+/** Saves the changes from `base` (what this window had) to `list`; returns the list as it is now. */
+export const collectionsSave = async (base: Collection[], list: Collection[]) => {
+  if (inDesktopApp) return invoke<Collection[]>("probe_collections_save", { base, list });
+  return (sample.collections = list);
 };
 export const envsGet = async () => (inDesktopApp ? invoke<Environment[]>("probe_envs_get") : sample.envs);
-export const envsSave = async (list: Environment[]) => {
-  if (inDesktopApp) return invoke("probe_envs_save", { list });
-  sample.envs = list;
+export const envsSave = async (base: Environment[], list: Environment[]) => {
+  if (inDesktopApp) return invoke<Environment[]>("probe_envs_save", { base, list });
+  return (sample.envs = list);
 };
 export const secretSet = (id: string, value: string) => invoke("probe_secret_set", { id, value });
 export const secretDelete = (id: string) => invoke("probe_secret_delete", { id });
@@ -161,7 +164,7 @@ const freshSample = () => ({
 });
 let sample = freshSample();
 
-async function sampleSend(req: ProbeRequest): Promise<ProbeResponse> {
+async function sampleSend(req: ProbeRequest, env: string | null = null, auth: Auth = { kind: "none" }): Promise<ProbeResponse> {
   await pause(500);
   const body = JSON.stringify({
     data: [
@@ -170,7 +173,7 @@ async function sampleSend(req: ProbeRequest): Promise<ProbeResponse> {
     ],
     total: 2,
   });
-  sample.history = [{ at: new Date().toISOString(), request: req, status: 200, elapsedMs: 42 }, ...sample.history];
+  sample.history = [{ at: new Date().toISOString(), request: req, auth, env, status: 200, elapsedMs: 42 }, ...sample.history];
   return {
     status: 200,
     statusText: "OK",

@@ -169,9 +169,12 @@ fn host_of(url: &str) -> String {
     reqwest::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_else(|| url.to_string())
 }
 
-fn kind_of(e: &reqwest::Error) -> ErrorKind {
+fn kind_of(e: reqwest::Error) -> ErrorKind {
+    // The address is left out of the text: "/api/certificates" says nothing about HTTPS.
+    let https = e.url().is_none_or(|u| u.scheme() == "https");
+    let e = e.without_url();
     let mut chain = e.to_string();
-    let mut src = std::error::Error::source(e);
+    let mut src = std::error::Error::source(&e);
     while let Some(s) = src {
         chain.push_str(": ");
         chain.push_str(&s.to_string());
@@ -180,7 +183,7 @@ fn kind_of(e: &reqwest::Error) -> ErrorKind {
     let low = chain.to_lowercase();
     if e.is_timeout() {
         ErrorKind::Timeout
-    } else if low.contains("certificate") || low.contains("tls") || low.contains("ssl") {
+    } else if https && (low.contains("certificate") || low.contains("tls") || low.contains("ssl")) {
         ErrorKind::Certificate
     } else if low.contains("dns") || low.contains("lookup") || low.contains("no such host") || low.contains("name or service") {
         ErrorKind::Dns
@@ -201,8 +204,11 @@ fn urlencoded(pairs: &[(String, String)]) -> String {
 /// is NexDB's own certificate authority, trusted for `.test` sites.
 pub async fn send(req: &ProbeRequest, extra_header: Option<(String, String)>, ca_pem: Option<&[u8]>) -> Result<ProbeResponse, String> {
     let host = host_of(&req.url);
+    // "localhost:8000/api" parses as an address of the kind "localhost:", so check that too.
     let mut url = reqwest::Url::parse(req.url.trim())
-        .map_err(|_| "That address isn't complete. Start it with http:// or https://, for example http://hms.test/api.".to_string())?;
+        .ok()
+        .filter(|u| matches!(u.scheme(), "http" | "https"))
+        .ok_or("That address isn't complete. Start it with http:// or https://, for example http://hms.test/api.")?;
     if !req.query.is_empty() {
         url.query_pairs_mut().extend_pairs(req.query.iter().filter(|(k, _)| !k.is_empty()).map(|(k, v)| (k.as_str(), v.as_str())));
     }
@@ -244,14 +250,14 @@ pub async fn send(req: &ProbeRequest, extra_header: Option<(String, String)>, ca
         rb = rb.header(k, v);
     }
     let started = std::time::Instant::now();
-    let resp = rb.send().await.map_err(|e| plain_error(&kind_of(&e), &host))?;
+    let resp = rb.send().await.map_err(|e| plain_error(&kind_of(e), &host))?;
     let status = resp.status();
     let headers = resp
         .headers()
         .iter()
         .map(|(k, v)| (k.as_str().to_string(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
         .collect();
-    let bytes = resp.bytes().await.map_err(|e| plain_error(&kind_of(&e), &host))?;
+    let bytes = resp.bytes().await.map_err(|e| plain_error(&kind_of(e), &host))?;
     let elapsed_ms = started.elapsed().as_millis() as u64;
     let (body, body_file, note) = match show_as_text(&bytes, SHOW_LIMIT) {
         Ok(t) => (Some(t), None, None),
@@ -280,28 +286,29 @@ pub async fn send(req: &ProbeRequest, extra_header: Option<(String, String)>, ca
     })
 }
 
-/// Requests in flight, by the window's run id, so Cancel can stop one.
+/// Requests in flight, by window and the window's own run id, so Cancel can stop one.
 #[derive(Default)]
-pub struct ProbeRuns(std::sync::Mutex<HashMap<u32, tokio::sync::oneshot::Sender<()>>>);
+pub struct ProbeRuns(std::sync::Mutex<HashMap<(String, u32), tokio::sync::oneshot::Sender<()>>>);
 
 impl ProbeRuns {
-    /// Runs `fut` until it ends or `cancel(run_id)` is called.
-    pub async fn run<F>(&self, run_id: u32, fut: F) -> Result<ProbeResponse, String>
+    /// Runs `fut` until it ends or `cancel(window, run_id)` is called.
+    pub async fn run<F>(&self, window: &str, run_id: u32, fut: F) -> Result<ProbeResponse, String>
     where
         F: std::future::Future<Output = Result<ProbeResponse, String>>,
     {
+        let key = (window.to_string(), run_id);
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id, tx);
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone(), tx);
         let out = tokio::select! {
             r = fut => r,
-            _ = rx => Err("Cancelled. Nothing more was received.".to_string()),
+            Ok(()) = rx => Err("Cancelled. Nothing more was received.".to_string()),
         };
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&run_id);
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
         out
     }
 
-    pub fn cancel(&self, run_id: u32) {
-        if let Some(tx) = self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&run_id) {
+    pub fn cancel(&self, window: &str, run_id: u32) {
+        if let Some(tx) = self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&(window.to_string(), run_id)) {
             let _ = tx.send(());
         }
     }
@@ -571,5 +578,33 @@ mod tests {
         assert_eq!(b, Body::Raw { text: "x".into(), content_type: "text/plain".into() });
         let r: ProbeRequest = serde_json::from_str(r#"{"method":"GET","url":"u","ignoreCert":true}"#).unwrap();
         assert!(r.ignore_cert && r.follow_redirects);
+    }
+
+    #[tokio::test]
+    async fn an_http_address_never_gets_certificate_advice() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let err = send(&plain(format!("http://127.0.0.1:{port}/api/ssl-certificates")), None, None).await.unwrap_err();
+        assert!(err.contains("running") && !err.contains("certificate"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn an_address_without_http_says_how_to_start_it() {
+        let err = send(&plain("localhost:8000/api".into()), None, None).await.unwrap_err();
+        assert!(err.contains("http://"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn two_windows_with_the_same_run_number_dont_stop_each_other() {
+        let runs = ProbeRuns::default();
+        let done = |ms: u64| async move {
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            Err::<ProbeResponse, String>("finished".into())
+        };
+        let (a, b, _) = tokio::join!(runs.run("probe-1", 1, done(150)), runs.run("probe-2", 1, done(150)), async {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            runs.cancel("probe-2", 1);
+        });
+        assert_eq!(a.unwrap_err(), "finished");
+        assert!(b.unwrap_err().contains("Cancelled"));
     }
 }

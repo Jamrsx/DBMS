@@ -2503,6 +2503,19 @@ async fn linux_allow_low_ports() -> Result<(), String> {
     Ok(())
 }
 
+/// Uninstalling: stops queue workers, schedulers and public links, which would otherwise keep
+/// running with no NexDB left to stop them (on Windows they end with NexDB).
+#[cfg(unix)]
+fn stop_side_work(app: &tauri::AppHandle) {
+    app.state::<Arc<laravel::Workers>>().stop_all();
+    app.state::<Arc<share::Tunnels>>().stop_all();
+    fixedlink::stop();
+    fixedlink::router_stop();
+    if let Some(s) = ssh_server::SERVER.lock().unwrap().take() {
+        s.stop();
+    }
+}
+
 /// Uninstalls NexDB. Windows: opens NexDB's own uninstaller (it asks about the folder) and
 /// quits. macOS: stops the servers, undoes what NexDB added to the Mac, deletes the NexDB folder
 /// if asked, moves NexDB.app to the Trash and quits. Linux: the same, with one password prompt,
@@ -2523,22 +2536,15 @@ async fn uninstall_app(app: tauri::AppHandle, stack: tauri::State<'_, Stack>, de
     {
         let sup = stack.get().ok().map(|(_, _, sup)| sup.clone());
         let config = app.path().app_config_dir().ok();
+        let handle = app.clone();
+        // Everything keeps running until the password part is done, so a cancel changes nothing.
         let problems = blocking(move || {
-            let running: Vec<String> = sup
-                .iter()
-                .flat_map(|s| s.status())
-                .filter(|s| s.managed && matches!(s.state, supervisor::State::Running | supervisor::State::Starting))
-                .map(|s| s.id)
-                .collect();
-            if let Some(s) = &sup {
-                s.stop_all();
-            }
-            let result = uninstall::remove_from_linux(config.as_deref(), delete_folder);
-            // Cancelled or failed: NexDB stays, so what was running runs again.
-            if let (Err(_), Some(s)) = (&result, &sup) {
-                let _ = s.start_many(&running);
-            }
-            result
+            uninstall::remove_from_linux(config.as_deref(), delete_folder, || {
+                stop_side_work(&handle);
+                if let Some(s) = &sup {
+                    s.stop_all();
+                }
+            })
         })
         .await?;
         if problems.is_empty() {
@@ -2548,6 +2554,7 @@ async fn uninstall_app(app: tauri::AppHandle, stack: tauri::State<'_, Stack>, de
     }
     #[cfg(target_os = "macos")]
     {
+        stop_side_work(&app);
         if let Ok((_, _, sup)) = stack.get() {
             let sup = sup.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || sup.stop_all()).await;
@@ -3093,15 +3100,16 @@ async fn probe_window(app: tauri::AppHandle, project: Option<String>) -> Result<
 
 /// NexProbe, Free: sends a request exactly as written (no variables, no auth helpers, no history).
 #[tauri::command]
-async fn api_send(runs: tauri::State<'_, apiprobe::ProbeRuns>, run_id: u32, req: apiprobe::ProbeRequest) -> Result<apiprobe::ProbeResponse, String> {
+async fn api_send(window: tauri::WebviewWindow, runs: tauri::State<'_, apiprobe::ProbeRuns>, run_id: u32, req: apiprobe::ProbeRequest) -> Result<apiprobe::ProbeResponse, String> {
     let ca = apiprobe::nexdb_ca();
-    runs.run(run_id, apiprobe::send(&req, None, ca.as_deref())).await
+    runs.run(window.label(), run_id, apiprobe::send(&req, None, ca.as_deref())).await
 }
 
 /// NexProbe, paid: fills `{{variables}}` from the environment, adds the auth helper's header and
 /// records the request in history.
 #[tauri::command]
 async fn api_send_full(
+    window: tauri::WebviewWindow,
     stack: tauri::State<'_, Stack>,
     runs: tauri::State<'_, apiprobe::ProbeRuns>,
     run_id: u32,
@@ -3125,15 +3133,17 @@ async fn api_send_full(
     let secret = match &auth {
         apiprobe::Auth::None => None,
         apiprobe::Auth::Bearer { secret_id } | apiprobe::Auth::Basic { secret_id, .. } => {
-            Some(store.secret(secret_id).ok_or("The saved token or password for this request is gone. Enter it again on the Auth tab.")?)
+            Some(store.secret(secret_id)?.ok_or("No token or password is saved for this request yet. Type it on the Auth tab and press Save.")?)
         }
     };
     let header = apiprobe::auth_header(&auth, secret.as_deref());
     let ca = apiprobe::nexdb_ca();
-    let out = runs.run(run_id, apiprobe::send(&resolved, header, ca.as_deref())).await;
+    let out = runs.run(window.label(), run_id, apiprobe::send(&resolved, header, ca.as_deref())).await;
     let _ = store.push_history(probestore::HistoryItem {
         at: time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339).unwrap_or_default(),
         request: req,
+        auth,
+        env,
         status: out.as_ref().ok().map(|r| r.status),
         elapsed_ms: out.as_ref().ok().map(|r| r.elapsed_ms),
     });
@@ -3156,8 +3166,8 @@ fn probe_collections_get() -> Vec<probestore::Collection> {
 }
 
 #[tauri::command]
-fn probe_collections_save(list: Vec<probestore::Collection>) -> Result<(), String> {
-    probestore::Store::default_store().save_collections(&list)
+fn probe_collections_save(base: Vec<probestore::Collection>, list: Vec<probestore::Collection>) -> Result<Vec<probestore::Collection>, String> {
+    probestore::Store::default_store().save_collections(&base, &list)
 }
 
 #[tauri::command]
@@ -3166,8 +3176,8 @@ fn probe_envs_get() -> Vec<probestore::Environment> {
 }
 
 #[tauri::command]
-fn probe_envs_save(list: Vec<probestore::Environment>) -> Result<(), String> {
-    probestore::Store::default_store().save_envs(&list)
+fn probe_envs_save(base: Vec<probestore::Environment>, list: Vec<probestore::Environment>) -> Result<Vec<probestore::Environment>, String> {
+    probestore::Store::default_store().save_envs(&base, &list)
 }
 
 /// NexProbe, paid: a Laravel project's routes, API routes first.
@@ -3203,8 +3213,8 @@ fn probe_secret_delete(id: String) {
 
 /// NexProbe: stops a request that is still running.
 #[tauri::command]
-fn api_cancel(runs: tauri::State<'_, apiprobe::ProbeRuns>, run_id: u32) {
-    runs.cancel(run_id);
+fn api_cancel(window: tauri::WebviewWindow, runs: tauri::State<'_, apiprobe::ProbeRuns>, run_id: u32) {
+    runs.cancel(window.label(), run_id);
 }
 
 /// NexProbe: saves a response NexProbe couldn't show into Downloads; returns where.

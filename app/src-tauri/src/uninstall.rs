@@ -73,8 +73,77 @@ fn plural(n: usize, word: &str) -> String {
     if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") }
 }
 
+/// Whether deleting `target` would take the home folder with it (setup accepts any folder).
+fn too_broad(target: &Path, home: &Path) -> bool {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let target = real(target);
+    target.parent().is_none() || real(home).starts_with(&target)
+}
+
+/// What NexDB itself writes in its app-data folder.
+#[cfg_attr(windows, allow(dead_code))]
+const RECORDS: [&str; 3] = [".nexdb-lic", "probe", "hosts.new"];
+
+/// Removes NexDB's own records in `dir`, but never anything in `keep`: people can set the NexDB
+/// folder, projects or databases up inside it.
+#[cfg_attr(windows, allow(dead_code))]
+fn remove_records(dir: &Path, keep: &[PathBuf]) {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let keep: Vec<PathBuf> = keep.iter().map(|k| real(k)).collect();
+    let here = real(dir);
+    if keep.iter().any(|k| here.starts_with(k)) {
+        for name in RECORDS {
+            remove_any(&here.join(name));
+        }
+    } else {
+        remove_except(&here, &keep);
+    }
+}
+
+#[cfg_attr(windows, allow(dead_code))]
+fn remove_except(path: &Path, keep: &[PathBuf]) {
+    if keep.iter().any(|k| k == path) {
+        return;
+    }
+    if !keep.iter().any(|k| k.starts_with(path)) {
+        return remove_any(path);
+    }
+    for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
+        remove_except(&entry.path(), keep);
+    }
+}
+
+/// Removes a file, a link (not what it points to) or a folder.
+#[cfg_attr(windows, allow(dead_code))]
+fn remove_any(path: &Path) {
+    let _ = match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_dir() => std::fs::remove_dir_all(path),
+        Ok(_) => std::fs::remove_file(path),
+        Err(_) => Ok(()),
+    };
+}
+
+/// The folders an uninstall leaves alone: all of the user's when the NexDB folder is kept,
+/// otherwise the projects and databases outside it.
+#[cfg(unix)]
+fn kept_folders(config_dir: Option<&Path>, delete_folder: bool) -> Vec<PathBuf> {
+    let Some((root, s)) = settings::locate(config_dir) else { return Vec::new() };
+    let mut keep = vec![PathBuf::from(&s.www_dir)];
+    keep.extend(s.mysql.and_then(|m| m.data_dir).map(PathBuf::from));
+    if delete_folder {
+        keep.retain(|k| !k.starts_with(&root));
+    } else {
+        keep.push(root);
+    }
+    keep
+}
+
 /// Deletes the folder. Files still in use are left; the message says where.
 pub fn delete(root: &Path) -> Result<(), String> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+    if home.is_some_and(|h| too_broad(root, &h)) {
+        return Err(format!("{} holds your whole home folder, so NexDB didn't delete it. Delete what you don't need yourself.", root.display()));
+    }
     std::fs::remove_dir_all(root).map_err(|e| {
         format!("Some files in {} couldn't be deleted ({e}). Delete the folder yourself once nothing uses it.", root.display())
     })
@@ -92,6 +161,7 @@ pub fn remove_from_mac(config_dir: Option<&Path>, delete_folder: bool) -> Vec<St
         }
     };
     let found = find(config_dir);
+    let keep = kept_folders(config_dir, delete_folder);
     // Services NexDB left running (Settings has already stopped its own).
     if let Some((root, s)) = settings::locate(config_dir) {
         crate::supervisor::stop_saved(&root, &s);
@@ -117,7 +187,7 @@ pub fn remove_from_mac(config_dir: Option<&Path>, delete_folder: bool) -> Vec<St
     let _ = std::process::Command::new("/usr/bin/security")
         .args(["delete-generic-password", "-s", "com.jamrsx.nexdb", "-a", "nexdb-license-key"])
         .output();
-    let _ = std::fs::remove_dir_all(crate::platform::local_data_dir().join("NexDB"));
+    remove_records(&crate::platform::local_data_dir().join("NexDB"), &keep);
     // The shortcuts NexDB made (only if they are still shortcuts) and its uninstaller file.
     let mut made = vec![crate::platform::unix::home().join("Desktop").join("NexDB.app")];
     if let Some(c) = &found {
@@ -138,18 +208,20 @@ pub fn remove_from_mac(config_dir: Option<&Path>, delete_folder: bool) -> Vec<St
     }
     // Last: the pointer to the NexDB folder and the app's settings.
     if let Some(dir) = config_dir {
-        let _ = std::fs::remove_dir_all(dir);
+        remove_records(dir, &keep);
     }
     problems
 }
 
-/// Linux: Settings → Updates → Uninstall NexDB. Servers must be stopped first. One password
-/// prompt covers everything that needs an administrator; if that part doesn't finish, none of
-/// the user's own files are touched and the error says so. Returns what couldn't be done.
+/// Linux: Settings → Updates → Uninstall NexDB. One password prompt covers
+/// everything that needs an administrator; if that part doesn't finish, nothing is stopped or
+/// removed and the error says so. `stop` stops the servers and anything else NexDB runs, once
+/// that part is done. Returns what couldn't be done.
 #[cfg(target_os = "linux")]
-pub fn remove_from_linux(config_dir: Option<&Path>, delete_folder: bool) -> Result<Vec<String>, String> {
+pub fn remove_from_linux(config_dir: Option<&Path>, delete_folder: bool, stop: impl FnOnce()) -> Result<Vec<String>, String> {
     use crate::linuxadmin;
     let found = find(config_dir);
+    let keep = kept_folders(config_dir, delete_folder);
     let data = crate::platform::local_data_dir().join("NexDB");
     let var = |name: &str| std::env::var(name).ok();
     let exe = std::env::current_exe().unwrap_or_default();
@@ -186,6 +258,15 @@ pub fn remove_from_linux(config_dir: Option<&Path>, delete_folder: bool) -> Resu
             problems.push(format!("{what}: {e}"));
         }
     };
+    stop();
+    // Services NexDB left running earlier.
+    if let Some((root, s)) = settings::locate(config_dir) {
+        crate::supervisor::stop_saved(&root, &s);
+    }
+    let hosts_left = std::fs::read_to_string(&hosts_path).is_ok_and(|now| crate::projects::apply_block(&now, &[]).trim_end() != now.trim_end());
+    if hosts_left {
+        note(Err(format!("they couldn't be taken out. Open {} as an administrator and delete NexDB's lines.", hosts_path.display())), "The .test addresses");
+    }
     note(crate::tray::autostart_set(false), "Open at login");
     linuxadmin::untrust_browsers();
     let _ = std::fs::remove_dir_all(crate::admin::ca_dir());
@@ -193,7 +274,7 @@ pub fn remove_from_linux(config_dir: Option<&Path>, delete_folder: bool) -> Resu
         note(crate::syspath::choose_none(&c.root), "The PHP for other terminals");
     }
     note(crate::license::dpapi::forget_key(), "The license key in the keyring");
-    let _ = std::fs::remove_dir_all(&data);
+    remove_records(&data, &keep);
     if let Some(file) = appimage {
         note(std::fs::remove_file(&file).map_err(|e| format!("{e}. Delete {} yourself.", file.display())), "The AppImage file");
     }
@@ -205,7 +286,7 @@ pub fn remove_from_linux(config_dir: Option<&Path>, delete_folder: bool) -> Resu
     }
     // Last: the pointer to the NexDB folder and the app's settings.
     if let Some(dir) = config_dir {
-        let _ = std::fs::remove_dir_all(dir);
+        remove_records(dir, &keep);
     }
     Ok(problems)
 }
@@ -394,5 +475,39 @@ mod tests {
         fake_install(&root);
         delete(&root).unwrap();
         assert!(!root.exists());
+    }
+
+    #[test]
+    fn records_go_but_a_kept_nexdb_folder_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("NexDB");
+        std::fs::create_dir_all(data.join("probe")).unwrap();
+        std::fs::write(data.join(".nexdb-lic"), b"x").unwrap();
+        std::fs::create_dir_all(data.join("stack/www/shop")).unwrap();
+        std::fs::create_dir_all(data.join("stack/data")).unwrap();
+        // The NexDB folder was set up inside the app-data folder.
+        remove_records(&data, &[data.join("stack")]);
+        assert!(data.join("stack/www/shop").is_dir() && data.join("stack/data").is_dir());
+        assert!(!data.join("probe").exists() && !data.join(".nexdb-lic").exists());
+        // The app-data folder is the NexDB folder.
+        std::fs::create_dir_all(data.join("probe")).unwrap();
+        std::fs::write(data.join(".nexdb-lic"), b"x").unwrap();
+        remove_records(&data, &[data.clone()]);
+        assert!(data.join("stack/www/shop").is_dir());
+        assert!(!data.join("probe").exists() && !data.join(".nexdb-lic").exists());
+        // Nothing to keep in it: all of it goes.
+        remove_records(&data, &[dir.path().join("elsewhere")]);
+        assert!(!data.exists());
+    }
+
+    #[test]
+    fn the_home_folder_and_above_are_never_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home/ann");
+        std::fs::create_dir_all(home.join("NexDB")).unwrap();
+        assert!(too_broad(&home, &home));
+        assert!(too_broad(&dir.path().join("home"), &home));
+        assert!(too_broad(Path::new("/"), &home));
+        assert!(!too_broad(&home.join("NexDB"), &home));
     }
 }

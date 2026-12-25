@@ -9,7 +9,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Bookmark, Clock, FolderTree, Globe, Lock, Plus, Route as RouteIcon, Send, Square, Trash2, X } from "lucide-react";
 import { BUY_URL, licenseStatus, licenseWorks } from "../lib/license";
+import { indentJson } from "../lib/json";
 import { listProjects, type Project } from "../lib/projects";
+import { useSavedList } from "./useSavedList";
 import {
   blankRequest,
   cancelSend,
@@ -53,8 +55,12 @@ export function ProbePage({ project }: { project: string | null }) {
   const [resp, setResp] = useState<ProbeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [collections, setCollections] = useState<Collection[]>([]);
-  const [envs, setEnvs] = useState<Environment[]>([]);
+  const saved = useSavedList<Collection>(collectionsSave);
+  const environments = useSavedList<Environment>(envsSave);
+  const collections = saved.list;
+  const envs = environments.list;
+  // The saved request that is open, so it can be updated in place.
+  const [openId, setOpenId] = useState<string | null>(null);
   const [envId, setEnvId] = useState<string | null>(null);
   const [projects, setProjects] = useState<Project[]>([]);
 
@@ -64,13 +70,15 @@ export function ProbePage({ project }: { project: string | null }) {
       .catch(() => setFull(false));
   }, []);
 
+  const loadCollections = saved.load;
+  const { load: loadEnvs, change: changeEnvs, flush: flushEnvs } = environments;
   const loadSaved = useCallback(async () => {
     const [h, c, e] = await Promise.all([historyList(), collectionsGet(), envsGet()]);
     setHistory(h);
-    setCollections(c);
-    setEnvs(e);
+    loadCollections(c);
+    loadEnvs(e);
     return e;
-  }, []);
+  }, [loadCollections, loadEnvs]);
 
   // Paid: saved data, projects, and an environment for the project the window was opened on.
   useEffect(() => {
@@ -84,15 +92,14 @@ export function ProbePage({ project }: { project: string | null }) {
         let env = e.find((x) => x.project === project);
         if (!env) {
           env = { id: newId(), name: project, project, vars: [] };
-          const next = [...e, env];
-          await envsSave(next).catch(() => undefined);
-          setEnvs(next);
+          changeEnvs([...e, env]);
+          await flushEnvs();
         }
         setEnvId(env.id);
         setReq((r) => (r.url ? r : { ...r, url: "{{base_url}}/" }));
       }
     })();
-  }, [full, project, loadSaved]);
+  }, [full, project, loadSaved, changeEnvs, flushEnvs]);
 
   // Free, opened on a project: start from its address.
   useEffect(() => {
@@ -109,6 +116,8 @@ export function ProbePage({ project }: { project: string | null }) {
     setError(null);
     setResp(null);
     try {
+      // The request uses the environment as saved, so save what was just typed first.
+      if (full) await flushEnvs();
       const r = full ? await sendFull(id, req, envId, auth) : await sendBasic(id, req);
       setResp(r);
     } catch (e) {
@@ -159,7 +168,13 @@ export function ProbePage({ project }: { project: string | null }) {
           ) : full === null ? null : sideTab === "history" ? (
             <HistoryPanel
               items={history}
-              onPick={(h) => setReq(h.request)}
+              onPick={(h) => {
+                setReq(h.request);
+                // Its own sign-in and environment, never the ones left from another request.
+                setAuth(h.auth ?? { kind: "none" });
+                setEnvId(envs.some((e) => e.id === h.env) ? h.env : null);
+                setOpenId(null);
+              }}
               onClear={async () => {
                 await historyClear();
                 setHistory([]);
@@ -171,12 +186,13 @@ export function ProbePage({ project }: { project: string | null }) {
               onPick={(s) => {
                 setReq(s.request);
                 setAuth(s.auth);
-                if (s.env) setEnvId(s.env);
+                if (envs.some((e) => e.id === s.env)) setEnvId(s.env);
+                setOpenId(s.id);
               }}
-              onSave={async (next) => {
-                await collectionsSave(next);
-                setCollections(next);
-              }}
+              onSave={saved.change}
+              problem={saved.problem}
+              openId={openId}
+              onOpen={setOpenId}
               current={{ request: req, auth, env: envId }}
             />
           ) : sideTab === "environments" ? (
@@ -185,15 +201,14 @@ export function ProbePage({ project }: { project: string | null }) {
               projects={projects}
               current={envId}
               onPick={setEnvId}
-              onSave={async (next) => {
-                await envsSave(next);
-                setEnvs(next);
-              }}
+              onSave={environments.change}
+              problem={environments.problem}
             />
           ) : (
             <RoutesPanel
               project={routeProject}
               onPick={(method, uri) => {
+                setOpenId(null);
                 setReq((r) => ({ ...r, method, url: `{{base_url}}/${uri.replace(/^\//, "")}` }));
                 if (!envId && routeProject) {
                   const e = envs.find((x) => x.project === routeProject);
@@ -431,7 +446,10 @@ function AuthEditor({ auth, onChange }: { auth: Auth; onChange: (a: Auth) => voi
   const save = async () => {
     if (auth.kind === "none" || !secret) return;
     try {
-      await secretSet(auth.secretId, secret);
+      // A new id each time: other saved requests may still use the token kept under the old one.
+      const secretId = newId();
+      await secretSet(secretId, secret);
+      onChange({ ...auth, secretId });
       setSecret("");
       setSaved("Saved, encrypted on this computer. It is never shown again.");
       setProblem(null);
@@ -504,11 +522,7 @@ function ResponseView({ resp }: { resp: ProbeResponse }) {
     if (!resp.body) return null;
     const type = resp.headers.find(([k]) => k.toLowerCase() === "content-type")?.[1] ?? "";
     if (!type.includes("json") && !/^\s*[[{]/.test(resp.body)) return null;
-    try {
-      return JSON.stringify(JSON.parse(resp.body), null, 2);
-    } catch {
-      return null;
-    }
+    return indentJson(resp.body);
   }, [resp]);
   return (
     <div className="probe-response">
@@ -566,13 +580,16 @@ function ResponseView({ resp }: { resp: ProbeResponse }) {
           {problem ? <p className="probe-error">{problem}</p> : null}
         </div>
       ) : resp.body ? (
-        <pre className="probe-pre">{pretty ? <JsonColors text={pretty} /> : resp.body}</pre>
+        <pre className="probe-pre">{pretty && pretty.length <= COLOR_LIMIT ? <JsonColors text={pretty} /> : (pretty ?? resp.body)}</pre>
       ) : (
         <p className="probe-hint">The answer has no body.</p>
       )}
     </div>
   );
 }
+
+/** Longer JSON is shown without colours: a piece per value would freeze the window. */
+const COLOR_LIMIT = 200_000;
 
 /** JSON with simple syntax colours: keys, strings, numbers, true/false/null. */
 function JsonColors({ text }: { text: string }) {
@@ -641,17 +658,26 @@ function CollectionsPanel({
   list,
   onPick,
   onSave,
+  problem,
+  openId,
+  onOpen,
   current,
 }: {
   list: Collection[];
   onPick: (s: Collection["items"][number]) => void;
-  onSave: (next: Collection[]) => Promise<void>;
+  onSave: (next: Collection[]) => void;
+  problem: string | null;
+  openId: string | null;
+  onOpen: (id: string) => void;
   current: { request: ProbeRequest; auth: Auth; env: string | null };
 }) {
   const [name, setName] = useState("");
   const [into, setInto] = useState<string>(list[0]?.id ?? "");
-  const [problem, setProblem] = useState<string | null>(null);
-  const add = async () => {
+  const open = list.flatMap((c) => c.items).find((s) => s.id === openId);
+  const changed = open && JSON.stringify([open.request, open.auth, open.env]) !== JSON.stringify([current.request, current.auth, current.env]);
+  const update = () =>
+    onSave(list.map((c) => ({ ...c, items: c.items.map((s) => (s.id === openId ? { ...s, ...current } : s)) })));
+  const add = () => {
     const label = name.trim() || `${current.request.method} ${current.request.url}`;
     let next = list;
     let target = list.find((c) => c.id === into);
@@ -661,14 +687,10 @@ function CollectionsPanel({
     }
     const item = { id: newId(), name: label, request: current.request, auth: current.auth, env: current.env };
     next = next.map((c) => (c.id === target!.id ? { ...c, items: [...c.items, item] } : c));
-    try {
-      await onSave(next);
-      setName("");
-      setInto(target.id);
-      setProblem(null);
-    } catch (e) {
-      setProblem(String(e));
-    }
+    onSave(next);
+    onOpen(item.id);
+    setName("");
+    setInto(target.id);
   };
   return (
     <div className="probe-collections">
@@ -683,15 +705,20 @@ function CollectionsPanel({
             ))}
           </select>
         ) : null}
-        <button type="button" className="btn btn-small" onClick={() => void add()}>
+        <button type="button" className="btn btn-small" onClick={add}>
           <Plus size={13} aria-hidden="true" /> Save
         </button>
       </div>
+      {open && changed ? (
+        <button type="button" className="btn btn-small" onClick={update} title="Replace the saved request with what is on screen">
+          <Bookmark size={13} aria-hidden="true" /> Update “{open.name}”
+        </button>
+      ) : null}
       {problem ? <p className="probe-error">{problem}</p> : null}
       <button
         type="button"
         className="btn btn-small btn-quiet"
-        onClick={() => void onSave([...list, { id: newId(), name: `Folder ${list.length + 1}`, items: [] }])}
+        onClick={() => onSave([...list, { id: newId(), name: `Folder ${list.length + 1}`, items: [] }])}
       >
         <FolderTree size={13} aria-hidden="true" /> New folder
       </button>
@@ -703,7 +730,7 @@ function CollectionsPanel({
               className="probe-folder-name"
               aria-label="Folder name"
               value={c.name}
-              onChange={(e) => void onSave(list.map((x) => (x.id === c.id ? { ...x, name: e.target.value } : x)))}
+              onChange={(e) => onSave(list.map((x) => (x.id === c.id ? { ...x, name: e.target.value } : x)))}
             />
           </summary>
           <ul className="probe-list">
@@ -717,7 +744,7 @@ function CollectionsPanel({
                   type="button"
                   className="btn btn-small btn-icon"
                   aria-label={`Delete ${s.name}`}
-                  onClick={() => void onSave(list.map((x) => (x.id === c.id ? { ...x, items: x.items.filter((y) => y.id !== s.id) } : x)))}
+                  onClick={() => onSave(list.map((x) => (x.id === c.id ? { ...x, items: x.items.filter((y) => y.id !== s.id) } : x)))}
                 >
                   <X size={12} />
                 </button>
@@ -736,17 +763,24 @@ function EnvironmentsPanel({
   current,
   onPick,
   onSave,
+  problem,
 }: {
   list: Environment[];
   projects: Project[];
   current: string | null;
   onPick: (id: string | null) => void;
-  onSave: (next: Environment[]) => Promise<void>;
+  onSave: (next: Environment[]) => void;
+  problem: string | null;
 }) {
   const env = list.find((e) => e.id === current) ?? null;
-  const update = (next: Environment) => void onSave(list.map((e) => (e.id === next.id ? next : e)));
+  const update = (next: Environment) => onSave(list.map((e) => (e.id === next.id ? next : e)));
   return (
     <div className="probe-envs">
+      {problem ? (
+        <p className="probe-error" role="alert">
+          {problem}
+        </p>
+      ) : null}
       <p className="probe-hint">
         Use a variable as <code>{"{{name}}"}</code> in the address, headers or body. An environment linked to a project gets{" "}
         <code>{"{{base_url}}"}</code> from its address.
@@ -766,7 +800,8 @@ function EnvironmentsPanel({
         className="btn btn-small btn-quiet"
         onClick={() => {
           const e = { id: newId(), name: `Environment ${list.length + 1}`, project: null, vars: [] };
-          void onSave([...list, e]).then(() => onPick(e.id));
+          onSave([...list, e]);
+          onPick(e.id);
         }}
       >
         <Plus size={13} aria-hidden="true" /> New environment
@@ -791,7 +826,7 @@ function EnvironmentsPanel({
             className="btn btn-small btn-quiet"
             onClick={() => {
               onPick(null);
-              void onSave(list.filter((e) => e.id !== env.id));
+              onSave(list.filter((e) => e.id !== env.id));
             }}
           >
             <Trash2 size={13} aria-hidden="true" /> Delete environment

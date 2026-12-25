@@ -870,16 +870,22 @@ pub fn hosts_block(hosts: &[String]) -> String {
 /// `text` with the managed block replaced (or appended); an empty list removes the block.
 pub fn apply_block(text: &str, hosts: &[String]) -> String {
     let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let lines: Vec<&str> = text.lines().collect();
     let mut kept: Vec<&str> = Vec::new();
-    let mut inside = false;
-    for line in text.lines() {
-        if line.trim() == HOSTS_BEGIN {
-            inside = true;
-        } else if inside && line.trim() == HOSTS_END {
-            inside = false;
-        } else if !inside {
-            kept.push(line);
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].trim() != HOSTS_BEGIN {
+            kept.push(lines[i]);
+            i += 1;
+            continue;
         }
+        i += 1;
+        let rest = &lines[i..];
+        i += match rest.iter().position(|l| l.trim() == HOSTS_END) {
+            Some(end) => end + 1,
+            // The end marker was deleted by hand: only NexDB's own lines go, never the user's.
+            None => rest.iter().take_while(|l| l.starts_with("127.0.0.1 ") && l.trim_end().ends_with(".test")).count(),
+        };
     }
     while kept.last().is_some_and(|l| l.trim().is_empty()) {
         kept.pop();
@@ -1132,6 +1138,9 @@ mod tests {
         assert!(two.contains("127.0.0.1 b.test"));
         assert!(!two.replace("\r\n", "").contains('\n'), "line endings stay CRLF");
         assert_eq!(apply_block(&two, &[]), original);
+        // The end marker was deleted by hand: the user's own lines after the block stay.
+        let broken = format!("127.0.0.1 localhost\n{HOSTS_BEGIN}\n127.0.0.1 a.test\n10.0.0.5 office\n\n10.0.0.6 printer\n");
+        assert_eq!(apply_block(&broken, &[]), "127.0.0.1 localhost\n10.0.0.5 office\n\n10.0.0.6 printer\n");
     }
 
     #[test]
