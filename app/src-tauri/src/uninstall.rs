@@ -143,6 +143,73 @@ pub fn remove_from_mac(config_dir: Option<&Path>, delete_folder: bool) -> Vec<St
     problems
 }
 
+/// Linux: Settings → Updates → Uninstall NexDB. Servers must be stopped first. One password
+/// prompt covers everything that needs an administrator; if that part doesn't finish, none of
+/// the user's own files are touched and the error says so. Returns what couldn't be done.
+#[cfg(target_os = "linux")]
+pub fn remove_from_linux(config_dir: Option<&Path>, delete_folder: bool) -> Result<Vec<String>, String> {
+    use crate::linuxadmin;
+    let found = find(config_dir);
+    let data = crate::platform::local_data_dir().join("NexDB");
+    let var = |name: &str| std::env::var(name).ok();
+    let exe = std::env::current_exe().unwrap_or_default();
+    let appimage = linuxadmin::own_appimage(var("APPIMAGE").as_deref(), var("APPDIR").as_deref(), &exe);
+    let deb = appimage.is_none()
+        && std::process::Command::new("dpkg")
+            .args(["-s", "nex-db"])
+            .env("LC_ALL", "C")
+            .output()
+            .is_ok_and(|o| linuxadmin::deb_installed(&String::from_utf8_lossy(&o.stdout)));
+
+    // The administrator part. An unreadable hosts file stops here: it must never be replaced
+    // by an empty one.
+    let hosts_path = crate::projects::hosts_path();
+    let hosts = std::fs::read_to_string(&hosts_path).map_err(|e| format!("Couldn't read {}: {e}. Nothing was removed.", hosts_path.display()))?;
+    let cleaned = crate::projects::apply_block(&hosts, &[]);
+    let ours = |p: &str| Path::new(p).exists();
+    if deb || cleaned.trim_end() != hosts.trim_end() || ours(linuxadmin::SYSCTL_FILE) || ours(linuxadmin::SYSTEM_CA_FILE) {
+        // In the user's own folder, not /tmp, so no other account can swap it before it is copied.
+        std::fs::create_dir_all(&data).map_err(|e| format!("Couldn't prepare the uninstall: {e}. Nothing was removed."))?;
+        let tmp = data.join("hosts.new");
+        std::fs::write(&tmp, &cleaned).map_err(|e| format!("Couldn't prepare the uninstall: {e}. Nothing was removed."))?;
+        let script = linuxadmin::root_cleanup_script(&tmp.display().to_string(), &hosts_path.display().to_string(), deb);
+        let root_part = crate::platform::unix::run_as_admin(&script);
+        let _ = std::fs::remove_file(&tmp);
+        if !linuxadmin::user_cleanup_follows(&root_part) {
+            return Err(linuxadmin::uninstall_stopped(&root_part.unwrap_err()));
+        }
+    }
+
+    let mut problems = Vec::new();
+    let mut note = |r: Result<(), String>, what: &str| {
+        if let Err(e) = r {
+            problems.push(format!("{what}: {e}"));
+        }
+    };
+    note(crate::tray::autostart_set(false), "Open at login");
+    linuxadmin::untrust_browsers();
+    let _ = std::fs::remove_dir_all(crate::admin::ca_dir());
+    if let Some(c) = &found {
+        note(crate::syspath::choose_none(&c.root), "The PHP for other terminals");
+    }
+    note(crate::license::dpapi::forget_key(), "The license key in the keyring");
+    let _ = std::fs::remove_dir_all(&data);
+    if let Some(file) = appimage {
+        note(std::fs::remove_file(&file).map_err(|e| format!("{e}. Delete {} yourself.", file.display())), "The AppImage file");
+    }
+    // The NexDB folder, when asked; projects outside it always stay.
+    if delete_folder {
+        if let Some(c) = &found {
+            note(delete(&c.root), "The NexDB folder");
+        }
+    }
+    // Last: the pointer to the NexDB folder and the app's settings.
+    if let Some(dir) = config_dir {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    Ok(problems)
+}
+
 /// macOS: `NexDB --uninstall`, run by `Uninstall NexDB.command` in the NexDB folder. Asks with
 /// macOS dialogs (keeping the folder is the default), then does what Settings → Updates →
 /// Uninstall NexDB does.

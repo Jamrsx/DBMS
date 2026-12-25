@@ -158,9 +158,122 @@ pub fn missing_library_message(program: &str, text: &str) -> Option<String> {
     })
 }
 
+/// Where NexDB puts its certificate for the system store.
+pub const SYSTEM_CA_FILE: &str = "/usr/local/share/ca-certificates/nexdb-local-ca.crt";
+
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
+}
+
+/// The one administrator script the Linux uninstaller runs: the hosts file without NexDB's
+/// addresses (prepared at `hosts_tmp`), ports 80/443 back to Linux's default, NexDB's
+/// certificate out of the system store, and last the package itself when it came from the .deb.
+pub fn root_cleanup_script(hosts_tmp: &str, hosts_path: &str, deb: bool) -> String {
+    let mut s = format!(
+        "cp {} {}\nrm -f {SYSCTL_FILE}\nsysctl -w net.ipv4.ip_unprivileged_port_start=1024 >/dev/null 2>&1 || true\nrm -f {SYSTEM_CA_FILE}\nupdate-ca-certificates --fresh >/dev/null 2>&1 || true\n",
+        quote(hosts_tmp),
+        quote(hosts_path)
+    );
+    if deb {
+        s.push_str("apt-get remove -y nex-db\n");
+    }
+    s
+}
+
+/// Whether the uninstaller goes on to remove NexDB's own files: only when the administrator
+/// part worked. A cancelled password prompt removes nothing.
+pub fn user_cleanup_follows(root_part: &Result<(), String>) -> bool {
+    root_part.is_ok()
+}
+
+/// What to say when the administrator part didn't finish. Only a cancelled prompt means
+/// nothing changed; a failure (a busy apt, say) can come after the first steps.
+pub fn uninstall_stopped(error: &str) -> String {
+    if error == crate::platform::pkexec_error(126, "") {
+        return "Uninstall cancelled. Nothing was removed.".into();
+    }
+    format!("NexDB couldn't finish uninstalling. {error} Your projects, databases and settings are still here. Close other programs that install software, then try again.")
+}
+
+/// The AppImage file this NexDB runs from. A NexDB started from another AppImage (a terminal,
+/// say) inherits that program's variables, so the running program must be inside the mount.
+pub fn own_appimage(appimage: Option<&str>, appdir: Option<&str>, exe: &Path) -> Option<PathBuf> {
+    let appdir = appdir.filter(|d| !d.is_empty())?;
+    let appimage = appimage.filter(|f| !f.is_empty())?;
+    exe.starts_with(appdir).then(|| PathBuf::from(appimage))
+}
+
+/// Whether `dpkg -s nex-db` describes an installed package (one removed but with its settings
+/// left behind is still listed).
+pub fn deb_installed(dpkg_status: &str) -> bool {
+    dpkg_status.lines().any(|l| l.trim() == "Status: install ok installed")
+}
+
+/// Takes NexDB's certificate out of Chrome's and Firefox's own stores.
+#[cfg(target_os = "linux")]
+pub fn untrust_browsers() {
+    let home = crate::platform::unix::home();
+    let mut stores = vec![home.join(".pki/nssdb")];
+    stores.extend(firefox_profiles(&home));
+    for db in stores.iter().filter(|d| d.join("cert9.db").is_file()) {
+        let _ = std::process::Command::new("certutil").arg("-d").arg(format!("sql:{}", db.display())).args(["-D", "-n", "NexDB local CA"]).output();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_script_removes_the_package_last() {
+        let s = root_cleanup_script("/tmp/nexdb-hosts", "/etc/hosts", true);
+        let last = s.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap();
+        assert_eq!(last, "apt-get remove -y nex-db");
+        assert!(!root_cleanup_script("/tmp/nexdb-hosts", "/etc/hosts", false).contains("apt-get"));
+    }
+
+    #[test]
+    fn root_script_resets_ports_and_certificate() {
+        let s = root_cleanup_script("/tmp/nexdb-hosts", "/etc/hosts", false);
+        assert!(s.contains("cp '/tmp/nexdb-hosts' '/etc/hosts'"), "{s}");
+        assert!(s.contains(&format!("rm -f {SYSCTL_FILE}")));
+        assert!(s.contains("sysctl -w net.ipv4.ip_unprivileged_port_start=1024"));
+        assert!(s.contains("rm -f /usr/local/share/ca-certificates/nexdb-local-ca.crt"));
+        assert!(s.contains("update-ca-certificates --fresh"));
+    }
+
+    #[test]
+    fn only_nexdbs_own_appimage_is_deleted() {
+        let image = own_appimage(Some("/home/u/NexDB.AppImage"), Some("/tmp/.mount_NexDB1"), Path::new("/tmp/.mount_NexDB1/usr/bin/nexdb"));
+        assert_eq!(image, Some(PathBuf::from("/home/u/NexDB.AppImage")));
+        // Started from another AppImage's terminal: the variables are that program's, not NexDB's.
+        assert_eq!(own_appimage(Some("/home/u/Term.AppImage"), Some("/tmp/.mount_Term1"), Path::new("/usr/bin/nexdb")), None);
+        assert_eq!(own_appimage(Some("/home/u/NexDB.AppImage"), None, Path::new("/usr/bin/nexdb")), None);
+        assert_eq!(own_appimage(Some("/home/u/NexDB.AppImage"), Some(""), Path::new("/usr/bin/nexdb")), None);
+        assert_eq!(own_appimage(None, None, Path::new("/usr/bin/nexdb")), None);
+    }
+
+    #[test]
+    fn a_failed_admin_part_never_claims_nothing_changed() {
+        let cancelled = uninstall_stopped(&crate::platform::pkexec_error(126, ""));
+        assert_eq!(cancelled, "Uninstall cancelled. Nothing was removed.");
+        let failed = uninstall_stopped(&crate::platform::pkexec_error(100, "E: Could not get lock"));
+        assert!(failed.contains("Could not get lock") && !failed.contains("Nothing was removed"), "{failed}");
+        assert!(failed.contains("projects") && failed.contains("again"), "{failed}");
+    }
+
+    #[test]
+    fn a_removed_package_does_not_count_as_installed() {
+        assert!(deb_installed("Package: nex-db\nStatus: install ok installed\n"));
+        assert!(!deb_installed("Package: nex-db\nStatus: deinstall ok config-files\n"));
+        assert!(!deb_installed(""));
+    }
+
+    #[test]
+    fn cancelled_password_prompt_skips_user_cleanup() {
+        assert!(!user_cleanup_follows(&Err("cancelled".into())));
+        assert!(user_cleanup_follows(&Ok(())));
+    }
 
     #[test]
     fn a_missing_system_library_becomes_an_apt_command() {

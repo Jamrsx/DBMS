@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { isMac } from "../lib/os";
+import { isLinux, isMac } from "../lib/os";
 import { FixedLinkCard } from "./FixedLinkCard";
 import { CHAPTERS, showGuide } from "../components/Tour";
 import { WHATS_NEW } from "../components/whatsNew";
@@ -714,7 +714,7 @@ export function UninstallCard() {
     setBusy(true);
     setError(null);
     try {
-      setProblems(await uninstallApp(isMac && deleteFolder));
+      setProblems(await uninstallApp((isMac || isLinux) && deleteFolder));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -735,7 +735,7 @@ export function UninstallCard() {
         <button className="btn btn-small" data-guide="uninstall" onClick={() => void start()}>
           Uninstall NexDB…
         </button>
-      ) : !isMac ? (
+      ) : !isMac && !isLinux ? (
         <div className="danger-zone">
           <p>NexDB's uninstaller opens and NexDB closes. It asks whether to keep the NexDB folder (keeping it is the default).</p>
           <div className="set-row-actions">
@@ -749,11 +749,19 @@ export function UninstallCard() {
         </div>
       ) : (
         <div className="danger-zone">
+          {isLinux ? (
+            <p>
+              NexDB stops its servers and removes what it added to this computer: Open at login, the .test addresses in
+              /etc/hosts, the ports 80 and 443 setting, its HTTPS certificate, the PHP picked for other terminals, its
+              settings and the app itself. Linux asks for your password once. If you cancel, nothing is removed.
+            </p>
+          ) : (
           <p>
             NexDB stops its servers and removes what it added to this Mac: Open at login, the .test addresses in
             /etc/hosts, its HTTPS certificate, the PHP picked for other terminals and its settings. Then NexDB.app goes to
             the Trash. macOS asks for your password once, for the addresses.
           </p>
+          )}
           {info?.root && (
             <label className="check-row">
               <input

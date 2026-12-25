@@ -2505,7 +2505,8 @@ async fn linux_allow_low_ports() -> Result<(), String> {
 
 /// Uninstalls NexDB. Windows: opens NexDB's own uninstaller (it asks about the folder) and
 /// quits. macOS: stops the servers, undoes what NexDB added to the Mac, deletes the NexDB folder
-/// if asked, moves NexDB.app to the Trash and quits. Returns what couldn't be done (Mac).
+/// if asked, moves NexDB.app to the Trash and quits. Linux: the same, with one password prompt,
+/// and removes the package or the AppImage. Returns what couldn't be done (Mac and Linux).
 #[tauri::command]
 async fn uninstall_app(app: tauri::AppHandle, stack: tauri::State<'_, Stack>, delete_folder: bool) -> Result<Vec<String>, String> {
     #[cfg(windows)]
@@ -2520,8 +2521,30 @@ async fn uninstall_app(app: tauri::AppHandle, stack: tauri::State<'_, Stack>, de
     }
     #[cfg(target_os = "linux")]
     {
-        let _ = (&app, &stack, delete_folder);
-        Err("Uninstalling from inside NexDB comes in a later update. For now: sudo apt remove nex-db".into())
+        let sup = stack.get().ok().map(|(_, _, sup)| sup.clone());
+        let config = app.path().app_config_dir().ok();
+        let problems = blocking(move || {
+            let running: Vec<String> = sup
+                .iter()
+                .flat_map(|s| s.status())
+                .filter(|s| s.managed && matches!(s.state, supervisor::State::Running | supervisor::State::Starting))
+                .map(|s| s.id)
+                .collect();
+            if let Some(s) = &sup {
+                s.stop_all();
+            }
+            let result = uninstall::remove_from_linux(config.as_deref(), delete_folder);
+            // Cancelled or failed: NexDB stays, so what was running runs again.
+            if let (Err(_), Some(s)) = (&result, &sup) {
+                let _ = s.start_many(&running);
+            }
+            result
+        })
+        .await?;
+        if problems.is_empty() {
+            app.exit(0);
+        }
+        Ok(problems)
     }
     #[cfg(target_os = "macos")]
     {

@@ -351,6 +351,15 @@ pub(crate) mod dpapi {
         }
     }
 
+    /// Uninstalling: takes the key out of the keyring.
+    #[cfg(target_os = "linux")]
+    pub fn forget_key() -> Result<(), String> {
+        match entry().map(|e| e.delete_credential()) {
+            None | Some(Ok(())) | Some(Err(keyring::Error::NoEntry)) => Ok(()),
+            Some(Err(e)) => Err(e.to_string()),
+        }
+    }
+
     #[cfg(target_os = "linux")]
     fn read_key() -> Option<Vec<u8>> {
         match key_read() {

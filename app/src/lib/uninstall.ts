@@ -17,7 +17,7 @@ export async function uninstallInfo(): Promise<UninstallInfo> {
 }
 
 /**
- * Uninstalls NexDB and quits. On a Mac it returns what couldn't be done (NexDB stays open then).
+ * Uninstalls NexDB and quits. On a Mac or Linux it returns what couldn't be done (NexDB stays open then).
  * Preview: does nothing.
  */
 export async function uninstallApp(deleteFolder: boolean): Promise<string[]> {
