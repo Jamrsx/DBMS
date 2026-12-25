@@ -146,13 +146,14 @@ export function ProbePage({ project }: { project: string | null }) {
               className={sideTab === id ? "probe-tab current" : "probe-tab"}
               onClick={() => setSideTab(id)}
               title={label}
+              data-tour={`probe-${id}`}
             >
               <Icon size={14} aria-hidden="true" />
               <span>{label}</span>
             </button>
           ))}
         </div>
-        <div className="probe-side-body">
+        <div className="probe-side-body" data-tour="probe-side">
           {full === false ? (
             <Locked what="History, saved requests, environments with {{variables}} and your Laravel routes" />
           ) : full === null ? null : sideTab === "history" ? (
@@ -210,7 +211,7 @@ export function ProbePage({ project }: { project: string | null }) {
             NexProbe{project ? <span className="probe-project"> · {project}</span> : null}
           </h1>
           {full ? (
-            <label className="probe-env">
+            <label className="probe-env" data-tour="probe-env">
               <span>Environment</span>
               <select value={envId ?? ""} onChange={(e) => setEnvId(e.target.value || null)}>
                 <option value="">None</option>
@@ -249,7 +250,7 @@ export function ProbePage({ project }: { project: string | null }) {
               <Square size={14} aria-hidden="true" /> Cancel
             </button>
           ) : (
-            <button type="submit" className="btn btn-primary">
+            <button type="submit" className="btn btn-primary" data-tour="probe-send">
               <Send size={14} aria-hidden="true" /> Send
             </button>
           )}
@@ -295,7 +296,7 @@ export function ProbePage({ project }: { project: string | null }) {
           )}
         </section>
 
-        <section className="probe-resp" aria-live="polite">
+        <section className="probe-resp" data-tour="probe-resp" aria-live="polite">
           {running !== null ? (
             <p className="probe-hint">Waiting for the answer…</p>
           ) : error ? (

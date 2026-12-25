@@ -469,3 +469,14 @@
     grid-template-columns: 220px 1fr;
   }
 }
+
+/* Practice mode: NexProbe inside the main window, under the practice strip and Nex. */
+.probe-practice {
+  position: fixed;
+  inset: var(--practice-h, 0) 0 0;
+  z-index: 50;
+}
+
+.probe-practice .probe-window {
+  height: 100%;
+}

@@ -17,7 +17,8 @@ import {
   Stethoscope,
   CircleHelp,
 } from "lucide-react";
-import { openProbeWindow } from "./lib/probe";
+import { openProbeWindow, PROBE_PRACTICE } from "./lib/probe";
+import { ProbePage } from "./probe/ProbePage";
 import { CommandPalette } from "./components/CommandPalette";
 import { BrandMark } from "./components/BrandMark";
 import { ThemeToggle } from "./components/ThemeToggle";
@@ -190,7 +191,15 @@ export function Shell({ holdTour = false }: { holdTour?: boolean }) {
     // A sample project or database Nex opened in practice isn't one to open for real.
     setOpenProject(null);
     setOpenDatabase(null);
+    setProbePractice(false);
   }, [practice]);
+  // In practice, NexProbe opens here on sample data, so Nex can point inside it.
+  const [probePractice, setProbePractice] = useState(false);
+  useEffect(() => {
+    const show = (e: Event) => setProbePractice((e as CustomEvent<boolean>).detail);
+    window.addEventListener(PROBE_PRACTICE, show);
+    return () => window.removeEventListener(PROBE_PRACTICE, show);
+  }, []);
   // Nex's walkthroughs open a project or database for you.
   useEffect(() => {
     const project = (e: Event) => {
@@ -475,6 +484,11 @@ export function Shell({ holdTour = false }: { holdTour?: boolean }) {
           >
             Leave practice
           </button>
+        </div>
+      )}
+      {practice && probePractice && (
+        <div className="probe-practice">
+          <ProbePage project="blog" />
         </div>
       )}
       <NexCorner />

@@ -7,9 +7,11 @@
 import type { GuideStep } from "./Tour";
 import { startServices } from "../lib/services";
 import { showSettingsSection } from "../lib/settingsNav";
-import { COMPUTER } from "../lib/os";
+import { COMPUTER, isLinux } from "../lib/os";
+import { showProbePractice } from "../lib/probe";
 
 export const WHATS_NEW = [
+  { version: "0.6.5", chapter: "New in 0.6.5" },
   { version: "0.6.4", chapter: "New in 0.6.4" },
   { version: "0.6.3", chapter: "New in 0.6.3" },
   { version: "0.6.1", chapter: "New in 0.6.1" },
@@ -74,6 +76,12 @@ export const WHATS_NEW_STEPS: GuideStep[] = [
   },
   {
     chapter: "NexDB Free",
+    title: "Test an API",
+    body: "Opens NexProbe. Send a request to your API and see the status, time and answer. Saved requests and Laravel routes come with a paid plan or the 14-day trial.",
+    target: free("nexprobe"),
+  },
+  {
+    chapter: "NexDB Free",
     title: "Folder",
     body: "Opens the folder where your projects live.",
     target: free("folder"),
@@ -90,6 +98,77 @@ export const WHATS_NEW_STEPS: GuideStep[] = [
     body: "See what the full NexDB adds, like .test sites and templates. You can try it free for 14 days.",
     target: free("upgrade"),
     mood: "hello",
+  },
+  {
+    chapter: "New in 0.6.5",
+    title: "Meet NexProbe",
+    body: `Test your APIs without leaving NexDB. Practice mode: the requests and answers are samples, and nothing on your ${COMPUTER} changes.`,
+    mood: "hello",
+    run: () => showProbePractice(false),
+  },
+  {
+    chapter: "New in 0.6.5",
+    title: "Open NexProbe",
+    body: "Click NexProbe. Outside practice it opens in its own window. Test its API in a project's ⋯ menu opens it ready for that project.",
+    target: '.nav-item[data-page="nexprobe"]',
+    wait: "click",
+    run: () => showProbePractice(false),
+  },
+  {
+    chapter: "New in 0.6.5",
+    title: "Your Laravel routes",
+    body: "NexProbe asks Laravel for the project's routes. Click api/posts to fill in the request.",
+    target: '[data-tour="probe-side"]',
+    waitOn: '[data-tour="probe-side"] .probe-list li:first-child button',
+    wait: "click",
+  },
+  {
+    chapter: "New in 0.6.5",
+    title: "Send it",
+    body: "Click Send.",
+    target: '[data-tour="probe-send"]',
+    wait: "click",
+  },
+  {
+    chapter: "New in 0.6.5",
+    title: "The answer",
+    body: "The status, how long it took, its size, and the answer in color. Headers shows the rest.",
+    target: '[data-tour="probe-resp"]',
+  },
+  {
+    chapter: "New in 0.6.5",
+    title: "Environments",
+    body: "{{base_url}} comes from the project you pick here, so one saved request works for every project. Add your own variables on the Environments tab.",
+    target: '[data-tour="probe-env"]',
+  },
+  {
+    chapter: "New in 0.6.5",
+    title: "Keep the good ones",
+    body: "Click Saved. Name a request to keep it, in folders if you like. History keeps what you sent.",
+    target: '[data-tour="probe-collections"]',
+    wait: "click",
+  },
+  ...(isLinux
+    ? ([
+        {
+          chapter: "New in 0.6.5",
+          title: "Uninstall from Settings",
+          body: "NexDB can now remove itself and what it added to your computer, with one password prompt. Your projects and databases stay unless you say otherwise.",
+          target: here('[data-guide="uninstall"]'),
+          page: "settings",
+          run: () => {
+            showProbePractice(false);
+            showSettingsSection("updates");
+          },
+        },
+      ] satisfies GuideStep[])
+    : []),
+  {
+    chapter: "New in 0.6.5",
+    title: "That's 0.6.5!",
+    body: "Practice is over; your real NexDB is back. Settings → Tutorial replays this any time.",
+    mood: "success",
+    run: () => showProbePractice(false),
   },
   {
     chapter: "New in 0.6.4",

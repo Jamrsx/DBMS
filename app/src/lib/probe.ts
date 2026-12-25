@@ -1,4 +1,6 @@
-import { invoke } from "./invoke";
+import { invoke, pause } from "./invoke";
+import { isPractice } from "./practice";
+import { inDesktopApp } from "./scan";
 
 /** NexProbe, NexDB's API tester. Design: docs/superpowers/specs/2026-12-13-nexdb-0.6.5-design.md */
 
@@ -88,21 +90,98 @@ export const blankRequest = (url = ""): ProbeRequest => ({
 });
 
 /** Opens NexProbe in a window of its own. */
-export const openProbeWindow = (project?: string) => invoke("probe_window", { project: project ?? null });
+/** Practice mode shows NexProbe inside the main window (see Shell); true opens it, false closes it. */
+export const PROBE_PRACTICE = "nexdb:probe-practice";
+export const showProbePractice = (open: boolean) => {
+  if (open) sample = freshSample();
+  window.dispatchEvent(new CustomEvent(PROBE_PRACTICE, { detail: open }));
+};
 
-export const sendBasic = (runId: number, req: ProbeRequest) => invoke<ProbeResponse>("api_send", { runId, req });
+export const openProbeWindow = async (project?: string): Promise<unknown> => {
+  if (isPractice()) return showProbePractice(true);
+  return invoke("probe_window", { project: project ?? null });
+};
+
+export const sendBasic = (runId: number, req: ProbeRequest) =>
+  inDesktopApp ? invoke<ProbeResponse>("api_send", { runId, req }) : sampleSend(req);
 export const sendFull = (runId: number, req: ProbeRequest, env: string | null, auth: Auth) =>
-  invoke<ProbeResponse>("api_send_full", { runId, req, env, auth });
+  inDesktopApp ? invoke<ProbeResponse>("api_send_full", { runId, req, env, auth }) : sampleSend(req);
 export const cancelSend = (runId: number) => invoke("api_cancel", { runId });
-/** Saves a response NexProbe couldn't show into Downloads; returns where. */
+/** Copies a too-big answer to Downloads; returns where. */
 export const saveBody = (from: string) => invoke<string>("api_save_body", { from });
 
-export const historyList = () => invoke<HistoryItem[]>("probe_history_list");
-export const historyClear = () => invoke("probe_history_clear");
-export const collectionsGet = () => invoke<Collection[]>("probe_collections_get");
-export const collectionsSave = (list: Collection[]) => invoke("probe_collections_save", { list });
-export const envsGet = () => invoke<Environment[]>("probe_envs_get");
-export const envsSave = (list: Environment[]) => invoke("probe_envs_save", { list });
+export const historyList = async () => (inDesktopApp ? invoke<HistoryItem[]>("probe_history_list") : sample.history);
+export const historyClear = async () => {
+  if (inDesktopApp) return invoke("probe_history_clear");
+  sample.history = [];
+};
+export const collectionsGet = async () =>
+  inDesktopApp ? invoke<Collection[]>("probe_collections_get") : sample.collections;
+export const collectionsSave = async (list: Collection[]) => {
+  if (inDesktopApp) return invoke("probe_collections_save", { list });
+  sample.collections = list;
+};
+export const envsGet = async () => (inDesktopApp ? invoke<Environment[]>("probe_envs_get") : sample.envs);
+export const envsSave = async (list: Environment[]) => {
+  if (inDesktopApp) return invoke("probe_envs_save", { list });
+  sample.envs = list;
+};
 export const secretSet = (id: string, value: string) => invoke("probe_secret_set", { id, value });
 export const secretDelete = (id: string) => invoke("probe_secret_delete", { id });
-export const routesGet = (project: string) => invoke<RouteList>("probe_routes", { project });
+export const routesGet = async (project: string): Promise<RouteList> =>
+  inDesktopApp ? invoke<RouteList>("probe_routes", { project }) : { routes: SAMPLE_ROUTES, error: null, details: null };
+
+/* Sample data for practice mode and the browser preview: nothing is sent or saved. */
+
+const SAMPLE_ROUTES: Route[] = [
+  { methods: ["GET"], uri: "api/posts", name: "posts.index", isApi: true },
+  { methods: ["POST"], uri: "api/posts", name: "posts.store", isApi: true },
+  { methods: ["GET"], uri: "api/posts/{post}", name: "posts.show", isApi: true },
+  { methods: ["DELETE"], uri: "api/posts/{post}", name: "posts.destroy", isApi: true },
+];
+
+const freshSample = () => ({
+  history: [] as HistoryItem[],
+  collections: [
+    {
+      id: "blog-api",
+      name: "Blog API",
+      items: [
+        {
+          id: "list-posts",
+          name: "List posts",
+          request: { ...blankRequest("{{base_url}}/api/posts") },
+          auth: { kind: "none" } as Auth,
+          env: "blog",
+        },
+      ],
+    },
+  ] as Collection[],
+  envs: [{ id: "blog", name: "blog", project: "blog", vars: [] }] as Environment[],
+});
+let sample = freshSample();
+
+async function sampleSend(req: ProbeRequest): Promise<ProbeResponse> {
+  await pause(500);
+  const body = JSON.stringify({
+    data: [
+      { id: 1, title: "Hello from the blog", published: true },
+      { id: 2, title: "Second post", published: false },
+    ],
+    total: 2,
+  });
+  sample.history = [{ at: new Date().toISOString(), request: req, status: 200, elapsedMs: 42 }, ...sample.history];
+  return {
+    status: 200,
+    statusText: "OK",
+    headers: [
+      ["content-type", "application/json"],
+      ["x-sample", "practice"],
+    ],
+    body,
+    bodyFile: null,
+    size: body.length,
+    elapsedMs: 42,
+    note: null,
+  };
+}

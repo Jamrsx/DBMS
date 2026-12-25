@@ -7,6 +7,16 @@ export interface Release {
 
 export const CHANGELOG: Release[] = [
   {
+    version: "0.6.5",
+    title: "NexProbe: test your APIs in NexDB",
+    changes: [
+      "NexProbe is a new window for testing APIs. Pick a method, type an address, press Send, and see the status, time, headers and a colored answer. NexDB Free has it too, as Test an API.",
+      "With a paid plan or the 14-day trial, NexProbe also lists a Laravel project's routes, keeps your history and saved requests, fills in variables like {{base_url}} from an environment, and keeps sign-in tokens encrypted.",
+      "Test its API in a project's ⋯ menu opens NexProbe ready for that project. NexDB's own HTTPS for .test sites is always trusted.",
+      "On Linux, NexDB can now uninstall itself: Settings → Updates → Uninstall NexDB. It asks for your password once and keeps your projects and databases unless you say otherwise.",
+    ],
+  },
+  {
     version: "0.6.4",
     title: "Servers keep running when you close NexDB",
     changes: [

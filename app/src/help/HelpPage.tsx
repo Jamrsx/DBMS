@@ -93,6 +93,18 @@ const TOPICS: Topic[] = [
     ],
   },
   {
+    id: "nexprobe",
+    title: "Test APIs with NexProbe",
+    chapter: "New in 0.6.5",
+    steps: [
+      "Click NexProbe in the sidebar, or Test its API in a project's ⋯ menu. It opens in its own window.",
+      "Pick a method, type the address and press Send. Cancel stops a slow request.",
+      "Routes lists a Laravel project's routes. Click one to fill in the request, then replace the highlighted parts with real values.",
+      "Environments fill in variables like {{base_url}}. Saved keeps requests you use often, and History keeps what you sent.",
+      "Auth adds a Bearer token or Basic sign-in. It's kept encrypted on this computer.",
+    ],
+  },
+  {
     id: "terminal",
     title: "Terminal",
     chapter: "Terminal",
