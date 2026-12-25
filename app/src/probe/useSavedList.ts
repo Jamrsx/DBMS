@@ -9,7 +9,7 @@ export function useSavedList<T>(save: (base: T[], mine: T[]) => Promise<T[]>) {
   const [list, setList] = useState<T[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const base = useRef<T[]>([]);
-  const mine = useRef<T[]>([]);
+  const mine = useRef<T[]>(base.current);
   const timer = useRef(0);
   const queue = useRef<Promise<void>>(Promise.resolve());
 
